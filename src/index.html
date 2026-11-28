@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: file:; connect-src 'self'">
     <title>CheckUP Windows</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -108,20 +109,20 @@
             </header>
 
             <!-- Abas de Navegação -->
-            <nav class="top-nav">
-                <button class="nav-tab active" data-target="dashboardPage">
+            <nav class="top-nav" role="tablist" aria-label="Navegação Principal">
+                <button class="nav-tab active" role="tab" aria-selected="true" data-target="dashboardPage">
                     <span class="material-symbols-outlined nav-icon">space_dashboard</span>
                     Dashboard
                 </button>
-                <button class="nav-tab" data-target="historicoPage">
+                <button class="nav-tab" role="tab" aria-selected="false" data-target="historicoPage">
                     <span class="material-symbols-outlined nav-icon">history</span>
                     Histórico
                 </button>
-                <button class="nav-tab" data-target="programasPage">
+                <button class="nav-tab" role="tab" aria-selected="false" data-target="programasPage">
                     <span class="material-symbols-outlined nav-icon">apps_outage</span>
                     Programas
                 </button>
-                <button class="nav-tab" data-target="otimizacaoPage">
+                <button class="nav-tab" role="tab" aria-selected="false" data-target="otimizacaoPage">
                     <span class="material-symbols-outlined nav-icon">tune</span>
                     Otimização
                 </button>
@@ -323,7 +324,7 @@
                                 <span class="caption-caps">Recomendações e Otimizações Sugeridas</span>
                                 <span class="recs-count-badge font-mono">3 Ações Disponíveis</span>
                             </div>
-                            <span class="font-mono text-muted text-xs">Ignorar Todas</span>
+                            <span id="btnIgnoreAllAnomalies" class="anomalies-ignore-all font-mono text-muted text-xs" role="button" tabindex="0">Ignorar Todas</span>
                         </div>
                         
                         <div class="recommendations-list">
@@ -660,7 +661,7 @@
                                     <span class="opt-badge-time font-mono">~5s</span>
                                 </div>
                                 <h4 class="opt-single-title">Limpeza de Temporários</h4>
-                                <p class="opt-single-desc">Elimina com segurança caches em %TEMP%, Windows Temp, Prefetch e esvazia a lixeira.</p>
+                                <p class="opt-single-desc">Elimina arquivos temporários em %TEMP% e Windows Temp (arquivos em uso e do CheckUP são preservados).</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleTemp">
                                     <span class="btn-text">Limpar</span>
                                     <span class="material-symbols-outlined">play_arrow</span>
@@ -675,7 +676,7 @@
                                     </div>
                                     <span class="opt-badge-time font-mono">~4s</span>
                                 </div>
-                                <h4 class="opt-single-title">Otimização TRIM (SSD)</h4>
+                                <h4 class="opt-single-title">Otimização TRIM (SSD) <span class="badge-admin-uac" title="Requer execução como Administrador (UAC)">🛡 ADMIN</span></h4>
                                 <p class="opt-single-desc">Envia instrução ReTrim para liberar blocos ociosos e restaurar a taxa de gravação.</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleTrim">
                                     <span class="btn-text">Otimizar</span>
@@ -691,7 +692,7 @@
                                     </div>
                                     <span class="opt-badge-time font-mono">3-5 min</span>
                                 </div>
-                                <h4 class="opt-single-title">Integridade de Arquivos (SFC)</h4>
+                                <h4 class="opt-single-title">Integridade de Arquivos (SFC) <span class="badge-admin-uac" title="Requer execução como Administrador (UAC)">🛡 ADMIN</span></h4>
                                 <p class="opt-single-desc">Varre arquivos protegidos do Windows (sfc /scannow) e repara cópias danificadas.</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleSfc">
                                     <span class="btn-text">Verificar</span>
@@ -707,7 +708,7 @@
                                     </div>
                                     <span class="opt-badge-time font-mono">5-8 min</span>
                                 </div>
-                                <h4 class="opt-single-title">Reparo de Imagem (DISM)</h4>
+                                <h4 class="opt-single-title">Reparo de Imagem (DISM) <span class="badge-admin-uac" title="Requer execução como Administrador (UAC)">🛡 ADMIN</span></h4>
                                 <p class="opt-single-desc">Restaura a integridade do repositório de componentes do Windows via DISM.</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleDism">
                                     <span class="btn-text">Restaurar</span>
@@ -739,7 +740,7 @@
                                     </div>
                                     <span class="opt-badge-time font-mono">~15s</span>
                                 </div>
-                                <h4 class="opt-single-title">Reparo do Windows Update</h4>
+                                <h4 class="opt-single-title">Reparo do Windows Update <span class="badge-admin-uac" title="Requer execução como Administrador (UAC)">🛡 ADMIN</span></h4>
                                 <p class="opt-single-desc">Destrava os serviços de atualização e limpa a pasta SoftwareDistribution corrompida.</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleWUpdate">
                                     <span class="btn-text">Destravar</span>
@@ -755,7 +756,7 @@
                                     </div>
                                     <span class="opt-badge-time font-mono">3-8 min</span>
                                 </div>
-                                <h4 class="opt-single-title">Limpeza da Pasta WinSxS</h4>
+                                <h4 class="opt-single-title">Limpeza da Pasta WinSxS <span class="badge-admin-uac" title="Requer execução como Administrador (UAC)">🛡 ADMIN</span></h4>
                                 <p class="opt-single-desc">Remove versões obsoletas de componentes e reduz o volume do repositório WinSxS via DISM.</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleWinsxs">
                                     <span class="btn-text">Limpar WinSxS</span>
@@ -821,10 +822,15 @@
                                 </div>
                                 <h4 class="opt-single-title">Registro Órfão (Limpeza Segura)</h4>
                                 <p class="opt-single-desc">Audita e remove referências a DLLs ausentes, caminhos de apps fantasmas, MuiCache e desinstaladores mortos.</p>
-                                <button class="btn-copper btn-single-action" id="btnSingleRegClean">
-                                    <span class="btn-text">Limpar Registro</span>
-                                    <span class="material-symbols-outlined">play_arrow</span>
-                                </button>
+                                <div style="display: flex; gap: 6px; width: 100%; margin-top: auto;">
+                                    <button class="btn-copper btn-single-action" id="btnSingleRegClean" style="flex: 1;">
+                                        <span class="btn-text">Limpar Registro</span>
+                                        <span class="material-symbols-outlined">play_arrow</span>
+                                    </button>
+                                    <button class="btn-copper btn-single-action" id="btnSingleRegRestore" title="Restaurar último backup do Registro" style="flex: 0 0 auto; padding: 0 10px; background: rgba(255,255,255,0.06); border-color: rgba(207,102,63,0.35);">
+                                        <span class="material-symbols-outlined" style="font-size: 16px;">restore</span>
+                                    </button>
+                                </div>
                             </div>
 
                             <!-- Card 13: Localizador de Duplicados -->
@@ -1114,13 +1120,13 @@
     </div>
 
     <!-- MODAL DE MANUTENÇÃO AVANÇADA COM STEPPER EM TEMPO REAL -->
-    <div id="maintenanceModal" class="maintenance-modal-overlay hidden">
+    <div id="maintenanceModal" class="maintenance-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="maintModalTitle">
         <div class="maintenance-modal-card">
             <!-- Cabeçalho -->
             <div class="maint-header">
                 <div class="maint-header-left">
                     <div class="maint-badge">CENTRAL DE MANUTENÇÃO</div>
-                    <h2>Otimização e Reparo do Sistema</h2>
+                    <h2 id="maintModalTitle">Otimização e Reparo do Sistema</h2>
                     <p>Otimizando integridade, arquivos essenciais e desempenho do Windows.</p>
                 </div>
                 <div class="maint-timer-box">
@@ -1257,13 +1263,13 @@
     </div>
 
     <!-- MODAL DE SAÚDE DA BATERIA (Dark Glassmorphism) -->
-    <div id="batteryModal" class="battery-modal-overlay hidden">
+    <div id="batteryModal" class="battery-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="batteryModalTitle">
         <div class="battery-modal-card">
             <!-- Cabeçalho -->
             <div class="battery-modal-header">
                 <div class="battery-header-left">
                     <div class="battery-badge font-mono">TELEMETRIA DE ENERGIA</div>
-                    <h2>Saúde &amp; Capacidade da Bateria</h2>
+                    <h2 id="batteryModalTitle">Saúde &amp; Capacidade da Bateria</h2>
                     <p>Desgaste de células, capacidade de carga e estado de alimentação AC.</p>
                 </div>
                 <button id="btnCloseBatteryModal" class="btn-close-modal" title="Fechar">
@@ -1326,11 +1332,12 @@
     </div>
 
     <!-- MODAL CUSTOMIZADO (Dark Glassmorphism Alert & Confirm) -->
-    <div id="customDialogModal" class="custom-dialog-overlay hidden">
+    <div id="customDialogModal" class="custom-dialog-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="dialogTitle" aria-describedby="dialogMessage" aria-hidden="true">
         <div class="custom-dialog-card">
             <div class="custom-dialog-icon" id="dialogIcon">🔔</div>
             <h3 class="custom-dialog-title" id="dialogTitle">Confirmação</h3>
             <p class="custom-dialog-message" id="dialogMessage">Tem certeza que deseja executar esta ação?</p>
+            <div class="custom-dialog-body" id="dialogBody" hidden></div>
             <div class="custom-dialog-actions">
                 <button id="btnDialogCancel" class="btn-dialog-cancel">Cancelar</button>
                 <button id="btnDialogConfirm" class="btn-copper btn-dialog-confirm">Confirmar</button>

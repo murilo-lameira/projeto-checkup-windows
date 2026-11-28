@@ -74,6 +74,17 @@ const SQUAD = [
       { tool: 'Read', input: { file_path: 'Arquitetura.md' }, desc: 'Mapeando nós e links conceituais do cofre' },
       { tool: 'Write', input: { file_path: 'README.md' }, desc: 'Atualizando documentação geral do repositório' }
     ]
+  },
+  {
+    id: 'checkup-rea',
+    name: 'checkup_rea (Eng. Reversa)',
+    role: 'Engenharia Reversa REA & Algoritmos Nativos Win32',
+    actions: [
+      { tool: 'Edit', input: { file_path: 'RotinasLimpeza.ps1' }, desc: 'Implementando EcoQoS via P/Invoke SetProcessInformation' },
+      { tool: 'Read', input: { file_path: 'RotinasLimpeza.ps1' }, desc: 'Auditando pipeline SHA-256 de arquivos duplicados' },
+      { tool: 'Bash', input: { command: 'EmptyWorkingSet' }, desc: 'Compactando Working Set RAM de processos ociosos' },
+      { tool: 'Write', input: { file_path: 'RotinasLimpeza.ps1' }, desc: 'Exportando backup transacional .reg e .json' }
+    ]
   }
 ];
 

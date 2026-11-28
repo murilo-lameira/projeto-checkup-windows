@@ -2,185 +2,58 @@
 
 Grande parte do poder e confiabilidade do **Projeto CheckUP Windows** reside em sua capacidade de acionar as ferramentas oficiais que acompanham o Windows de forma automatizada, assíncrona e segura, cumprindo a regra inviolável de **Zero Executáveis de Terceiros**.
 
+> 📌 **Documentação Detalhada de Cada Rotina:** Consulte a nota modular **[[Catálogo de Rotinas]]** para a tabela técnica das 16 rotinas, funções de engenharia reversa (`core/RotinasLimpeza.ps1`), limpeza de GPU Shader Cache, Delivery Optimization e Working Set RAM Trimming (EcoQoS).
+
 ---
 
 ## 📜 Scripts do Diretório `core/`
 
-1. **`checkup.ps1`:** Script mestre de auditoria. 100% modernizado com `Get-CimInstance` (eliminando dependências do legado `Get-WmiObject`), garantindo compatibilidade estrita com Windows 10/11 sem travamentos em chamadas WMI. Coleta hardware, discos lógicos, controladora de vídeo, sensores térmicos através da `LibreHardwareMonitorLib.dll`, licença digital do Windows e processos pesados em memória.
-2. **`ExecutarRotina.ps1`:** Despachante nativo de rotinas granulares de melhoria e reparo. Aceita o parâmetro `-Rotina <dns|temp|trim|sfc|dism|winget|wupdate|shield>` e `-StatusFile <caminho>`, emitindo telemetria em JSON em tempo real.
-3. **`Ferramenta_Reparo.bat` / `ExecutarCheckup.bat`:** Launchers rápidos e rotinas de suporte em batch com bypass de política de execução.
-4. **`Instalar_Rotina.ps1` / `CriarTarefa.bat`:** Automatizadores do Agendador de Tarefas do Windows para auditorias mensais sem intervenção manual.
+1. **`checkup.ps1`:** Script mestre de auditoria 100% modernizado com `Get-CimInstance` (zero `Get-WmiObject`), garantindo compatibilidade estrita com Windows 10/11. Coleta hardware, discos lógicos, controladora de vídeo, sensores térmicos via WMI/CIM, saúde de bateria (`Win32_Battery`), licença digital e processos pesados.
+2. **`ExecutarRotina.ps1`:** Despachante nativo paramétrico de rotinas granulares:
+   - `-Rotina <dns|temp|trim|sfc|dism|winget|wupdate|shield|winsxs|battery|profile|restore|browserclean|explorerclean|thumbclean|regclean|recyclebin|duplicates|cloudclean|driveraudit|processfreeze>`
+   - `-Modo <Equilibrado|Gamer|Economia|criar|abrir>` e `-StatusFile <caminho>`, emitindo telemetria JSON em tempo real.
+3. **`RotinasLimpeza.ps1`:** Submódulo avançado de higienização e performance inspirado na dissecação técnica (REA) do CCleaner e Winapp2.ini, contendo 9 cmdlets especializados 100% nativos (veja detalhes em [[Catálogo de Rotinas]]).
+4. **`PastaStatusElevada.ps1`:** Cria a pasta de status protegida (`%SystemRoot%\Temp\checkup-<32hex>`) usada pelos processos elevados. Usado por `ExecutarRotina.ps1`, `checkup.ps1` e pela manutenção elevada.
+5. **Agendamento:** a tarefa `CheckUP_Windows_Mensal` aponta para um script em `%ProgramData%\CheckUP` criado com `New-CheckupSecureDirectory`, com caminhos absolutos. **Desativados na Onda 1:** `Ferramenta_Reparo.bat`, `ExecutarCheckup.bat`, `CriarTarefa.bat` e `Instalar_Rotina.ps1`. Tarefas antigas devem ser removidas.
 
 ---
 
-## ⚡ Despachante Granular de Rotinas (`core/ExecutarRotina.ps1`)
+## ⚡ Resumo das 16 Rotinas Granulares (`core/ExecutarRotina.ps1`)
 
-Para atender à demanda de **Opções Individuais de Melhoria** sem obrigar o usuário a executar a manutenção completa em 6 etapas, o script centraliza a automação dos comandos nativos da Microsoft:
-- **`dns`:** `ipconfig /flushdns` + `netsh winsock reset` + `netsh int ip reset`.
-- **`temp`:** Higienização de `$env:TEMP` e `C:\Windows\Temp` com proteção estrita contra auto-deleção.
-- **`trim`:** `Optimize-Volume -DriveLetter C -ReTrim` (ou `-Defrag`).
-- **`sfc`:** `sfc /scannow`.
-- **`dism`:** `DISM /Online /Cleanup-Image /RestoreHealth`.
-- **`winget`:** `winget upgrade --all --silent --accept-package-agreements --accept-source-agreements --disable-interactivity`.
-- **`wupdate`:** `net stop wuauserv` + `net stop cryptSvc` + limpeza do cache de download de updates em `SoftwareDistribution` + `net start`.
-- **`winsxs`:** `DISM.exe /Online /Cleanup-Image /StartComponentCleanup` + higienização de relatórios WER e logs legados CBS/DISM.
-- **`battery`:** Diagnóstico ACPI via `Win32_Battery` / WMI e emissão do relatório oficial `powercfg /batteryreport`.
-- **`profile`:** Calibração modular de serviços (`SysMain`, `WSearch`, `Spooler`, `DiagTrack`, `MapsBroker`) e planos de energia via `powercfg /setactive` (`-Modo gamer|economia|equilibrado`).
-- **`restore`:** Criação de snapshot nativo via `Checkpoint-Computer` ou invocação direta da UI nativa `rstrui.exe` (`-Modo criar|abrir`).
-- **`browserclean`:** Limpeza nativa de caches e shaders de navegadores Chromium (Edge, Chrome, Brave, Opera) e Gecko (Firefox).
-- **`explorerclean`:** Purga de documentos recentes (`Recent`), Jump Lists da barra de tarefas (`AutomaticDestinations`), histórico do Executar (`RunMRU`) e caixas de diálogo.
-- **`thumbclean`:** Encerramento gracioso do Explorer, exclusão de bancos de miniaturas `thumbcache_*.db` e regeneração automática do processo.
-- **`regclean`:** Scanner e higienização segura de referências órfãs de registro (SharedDLLs ausentes, App Paths fantasmas, MuiCache e desinstaladores mortos).
-- **`recyclebin`:** Esvaziamento forçado de lixeira em todos os volumes com `Clear-RecycleBin -Force`.
-- **`duplicates`:** Varredura em 3 estágios (tamanho, cabeçalho 8KB e SHA-256) para identificar arquivos duplicados em `$env:USERPROFILE\Downloads`.
-- **`cloudclean`:** Limpeza de logs e caches locais de sincronização de clientes OneDrive, Google Drive for Desktop e Dropbox.
-- **`driveraudit`:** Auditoria de integridade de hardware com `Get-PnpDevice` e verificação de drivers homologados no catálogo do Windows Update.
-- **`processfreeze`:** Aplicação de Modo Eficiência / EcoQoS e suspensão nativa de threads em processos pesados de fundo via P/Invoke `ntdll.dll`.
+O painel de **Opções Individuais de Melhoria** na aba [[Funcionalidades#central-avançada-de-otimização-aba-otimização|Otimização]] aciona isoladamente qualquer uma das 16 rotinas principais documentadas em [[Catálogo de Rotinas]]:
 
----
-
-## 🧰 Submódulo Avançado de Limpeza (`core/RotinasLimpeza.ps1`)
-
-Inspirado nas regras do CCleaner e do projeto Winapp2.ini, este submódulo consolida funções especializadas para inspeção e limpeza sem carregar binários proprietários:
-- `Invoke-CheckupBrowserCleanup`: Varredura recursiva de diretórios de dados de perfil com fechamento detectado.
-- `Invoke-CheckupExplorerMRUCleanup`: Eliminação cirúrgica de valores MRU em `HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer`.
-- `Invoke-CheckupThumbcacheCleanup`: Desbloqueio e purga de caches gráficos do shell.
-- `Invoke-CheckupRegistryCleaner`: Validação de ponteiros no disco (`Test-Path`) com suporte a auditoria prévia (`-DryRun`).
-- `Get-CheckupRecycleBinTelemetry`: Coleta de itens e bytes através da interface COM `Shell.Application`.
-- `Find-CheckupDuplicateFiles`: Scanner com filtragem progressiva e hashes criptográficos SHA-256.
-- `Invoke-CheckupCloudDriveCleaner`: Higienização cirúrgica de caches de sincronização de nuvem.
-- `Invoke-CheckupDriverAudit`: Auditoria de falhas PnP e catálogo oficial WHQL.
-- `Set-CheckupProcessSleepState`: Wrapper nativo de `NtSuspendProcess`, `NtResumeProcess` e prioridade ociosa EcoQoS.
-
-
----
-
-## 🧹 Limpeza de Componentes Obsoletos (WinSxS via DISM)
-
-A pasta `C:\Windows\WinSxS` (Component Store) cresce continuamente à medida que novas atualizações cumulativas do Windows Update são instaladas. Para recuperar espaço com segurança sem violar arquivos ativos:
-- **Análise Prévia de Armazenamento:**
-  ```cmd
-  Dism.exe /Online /Cleanup-Image /AnalyzeComponentStore
-  ```
-- **Limpeza Profunda com Remoção de Versões Legadas:**
-  ```powershell
-  Dism.exe /Online /Cleanup-Image /StartComponentCleanup /ResetBase
-  ```
-  O parâmetro `/ResetBase` consolida a versão vigente de cada componente e remove todos os binários de versões anteriores já superadas, reduzindo drasticamente o tamanho em disco.
-
----
-
-## 🔋 Diagnóstico de Bateria & Telemetria Energética
-
-Para dispositivos portáteis (notebooks e tablets Windows), o sistema dispensa instaladores externos e utiliza consultas CIM nativas e o subsistema de energia do Windows:
-- **Coleta de Métricas WMI/CIM:**
-  ```powershell
-  $batt = Get-CimInstance -ClassName Win32_Battery
-  $static = Get-CimInstance -Namespace root/wmi -ClassName BatteryStaticData
-  $full = Get-CimInstance -Namespace root/wmi -ClassName BatteryFullChargedCapacity
-  $cycles = Get-CimInstance -Namespace root/wmi -ClassName BatteryCycleCount
-  ```
-- **Cálculo de Degradação:**
-  `$healthPercent = [math]::Round(($full.FullChargedCapacity / $static.DesignedCapacity) * 100, 1)`
-- **Geração de Relatório Oficial da Microsoft (`powercfg`):**
-  ```cmd
-  powercfg /batteryreport /output "$env:TEMP\battery-report.html"
-  ```
-  O relatório gerado é aberto instantaneamente pelo aplicativo via Electron `shell.openPath`.
-
----
-
-## ⚙️ Gestão de Perfis de Serviços do Windows
-
-A calibração de serviços do sistema é realizada 100% através do cmdlet nativo `Set-Service`:
-- **Backup de Reversibilidade (Pré-execução):**
-  Antes de alterar qualquer serviço, o estado atual (`Name`, `Status`, `StartType`) dos serviços-alvo é exportado para um arquivo JSON em `$env:TEMP\checkup_services_backup.json`.
-- **Serviços Otimizados por Perfil:**
-  - *Gaming / Alto Desempenho:* `DiagTrack` (Telemetria), `SysMain` (se SSD ativo), `WMPNetworkSvc` (Compartilhamento WMP), `XblAuthManager` (se sem Xbox Live), `Spooler` (se sem impressoras instaladas).
-  - *Produtividade:* `DiagTrack` (Desativado), `SysMain` (Otimizado), foco em baixa latência e economia de RAM.
-  - *Padrão Microsoft:* Restaura o estado original a partir do backup ou dos padrões de fábrica do Windows.
-- **Restauração Segura:**
-  ```powershell
-  $backup = Get-Content "$env:TEMP\checkup_services_backup.json" | ConvertFrom-Json
-  foreach ($s in $backup) { Set-Service -Name $s.Name -StartupType $s.StartType }
-  ```
-
----
-
-## 🛡️ Gestão de Pontos de Restauração do Sistema
-
-Garante uma camada de contingência absoluta antes de procedimentos profundos:
-- **Habilitação Preventiva (se inativa):**
-  ```powershell
-  Enable-ComputerRestore -Drive "C:\"
-  ```
-- **Criação Instantânea de Ponto:**
-  ```powershell
-  Checkpoint-Computer -Description "CheckUP Ponto Preventivo" -RestorePointType "MODIFY_SETTINGS"
-  ```
-- **Consulta de Pontos Ativos:**
-  ```powershell
-  Get-ComputerRestorePoint | Select-Object SequenceNumber, CreationTime, Description, EventType
-  ```
-- **Invocação do Assistente Nativo:**
-  Dispara `Start-Process "rstrui.exe"` para que o usuário possa escolher e restaurar o sistema caso necessário.
+- **Rede, Temporários & Armazenamento (Cards 1 a 3):**
+  - `dns` (`ipconfig /flushdns` + `netsh winsock/int ip reset`), `temp` (`%TEMP%`, `C:\Windows\Temp`, **Delivery Optimization** e **GPU Shader Cache** DirectX/NVIDIA/AMD com filtro `-Exclude "*checkup*"`) e `trim` (`Optimize-Volume -ReTrim` para SSD/NVMe ou `defrag C: /O` para HDD).
+- **Integridade, Imagem, Pacotes & Update (Cards 4 a 8):**
+  - `sfc` (`sfc /scannow`), `dism` (`DISM /RestoreHealth` com watchdog de 180s), `winget` (`winget upgrade --all`), `wupdate` (reinício de `wuauserv`/`cryptSvc`/`bits` e limpeza de `SoftwareDistribution`) e `winsxs` (`DISM /StartComponentCleanup /ResetBase` + limpeza WER/CBS).
+- **Higienização Profunda REA (Cards 9 a 12):**
+  - `browserclean` (caches e **GPU Shader Cache** Chromium/Gecko), `explorerclean` (MRU, `Recent` e Jump Lists), `thumbclean` (renovação segura de `thumbcache_*.db` e `iconcache_*.db`) e `regclean` (remoção segura de chaves órfãs `SharedDLLs`, `App Paths`, `MuiCache`, `Uninstall` validadas com `Test-Path`).
+- **Módulos Avançados de Sistema & Performance (Cards 13 a 16):**
+  - `duplicates` (scanner em 3 estágios: tamanho -> pre-hash 8KB -> SHA-256), `cloudclean` (caches OneDrive, Google Drive e Dropbox), `driveraudit` (falhas PnP + catálogo WHQL via COM `Microsoft.Update.Session`) e `processfreeze` (**Modo Eficiência EcoQoS**, **Working Set RAM Trimming** via `psapi!EmptyWorkingSet` e suspensão `ntdll!NtSuspendProcess`).
 
 ---
 
 ## 🛡️ Blindagem de Temporários (`%TEMP%`) e Prevenção de Auto-Deleção Portátil
 
-Em builds portáteis (`target: portable`), o Electron descompacta o runtime e DLLs essenciais em `$env:LOCALAPPDATA\Temp\checkup-windows`.
-- **Vulnerabilidade Identificada:** Rotinas genéricas que executavam `Remove-Item "$env:TEMP\*"` tentavam apagar os próprios arquivos binários em execução da aplicação, gerando erros críticos de ICU (`Invalid file descriptor to ICU data received`).
-- **Regra Inviolável de Proteção:** Toda rotina de limpeza de temporários DEVE obrigatoriamente aplicar o filtro de exclusão:
-  ```powershell
-  Get-ChildItem -Path $env:TEMP -Exclude "*checkup*" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-  ```
+Em builds portáteis (`target: portable`), o Electron descompacta o runtime em `$env:LOCALAPPDATA\Temp\checkup-windows`.
+- **Regra Inviolável de Proteção:** toda rotina de limpeza de temporários aplica o filtro `-Exclude "*checkup*"` para impedir erros de ICU (`Invalid file descriptor to ICU data received`).
+- **Remoção:** scripts gerados não usam `Remove-Item -Recurse` (no PS 5.1 ele segue junctions). A remoção é item a item, com checagem da cadeia de ancestrais. A validação `npm run validate` bloqueia o padrão.
 
 ---
 
 ## ⚡ Benchmark Nativo de Armazenamento (SSD & HDD)
 
-Diferente de ferramentas tradicionais que exigem instalação de binários de terceiros (como CrystalDiskMark), o CheckUP implementa medição sequencial de I/O de alta precisão diretamente em PowerShell e .NET nativo do Windows:
-
-- **Mecanismo de Teste:**
-  Utiliza as classes `System.IO.FileStream` e `System.Diagnostics.Stopwatch` do .NET Framework.
-- **Fluxo do Teste:**
-  1. Cria um arquivo temporário de 100 MB em `$env:TEMP\checkup_bench.tmp`.
-  2. Grava um buffer contínuo de 1 MB por 100 iterações com `FileOptions.WriteThrough` ativado (invalida caches em RAM do Windows e mede a velocidade real da mídia).
-  3. Realiza a leitura sequencial completa do bloco.
-  4. Calcula as taxas em MB/s: `(100 / tempoDecorridoEmSegundos)`.
-  5. Remove o arquivo temporário imediatamente pós-medição.
+Implementa medição sequencial de I/O de alta precisão diretamente em PowerShell e .NET nativo (`System.IO.FileStream` e `System.Diagnostics.Stopwatch`):
+1. Cria um arquivo temporário de 100 MB em `$env:TEMP\checkup_bench.tmp` com bloco `try/finally` garantindo `fs.Dispose()`.
+2. Grava e lê um buffer contínuo de 1 MB por 100 iterações com `FileOptions.WriteThrough` ativado (contornando cache em RAM).
+3. Calcula as taxas reais em MB/s (`100 / tempoDecorridoEmSegundos`) e remove o arquivo temporário imediatamente.
 
 ---
 
-## 🚀 Otimização Inteligente de Mídia (ReTrim / Defrag)
+## 🔐 Elevação Administrativa Assíncrona (UAC) & Base64 UTF-16LE
 
-O comando de otimização de disco não aplica instruções cegas:
-- **Detecção:** Executa `Get-PhysicalDisk` para identificar o barramento e tipo de mídia (`SSD`, `NVMe` ou `HDD`).
-- **Ação Customizada:**
-  - Se for **SSD / NVMe**: Envia a instrução `Optimize-Volume -DriveLetter C -ReTrim -Verbose`, liberando blocos de memória flash não utilizados pelo sistema de arquivos.
-  - Se for **HDD Mecânico**: Executa `defrag C: /O`, organizando trilhas e setores para acelerar o tempo de busca das agulhas magnéticas.
+1. **Elevação Isolada (`RunAs`):** A [[Arquitetura]] inicia o Electron sem exigir UAC imediato. Quando uma rotina administrativa é solicitada, o app dispara `Start-Process -Verb RunAs`. O status é lido da pasta protegida `checkup-<32hex>` (ver [[Arquitetura]]), e não mais de `%TEMP%`. Não se usa `cmd /c` com RunAs nem `icacls /T`.
+2. **Sanitização com Base64 UTF-16LE:** Chamadas diretas utilizam `runPowerShellEncoded(script, callback)`, serializando o script em `utf16le` Base64 (`-EncodedCommand`) para blindagem total contra interpolação do `cmd.exe`.
 
 ---
-
-## 🔐 O Desafio da Elevação Administrativa (UAC)
-
-A [[Arquitetura]] da aplicação inicia o Electron com nível de privilégio normal. Contudo, ferramentas como `sfc /scannow` ou `DISM /RestoreHealth` exigem privilégios de Administrador.
-
-### A Solução Assíncrona do CheckUP
-1. **Geração Dinâmica:** O `renderer.js` cria um script transitório em `$env:TEMP\checkup_maint_temp.ps1`.
-2. **Gravação de Estado:** Em cada uma das etapas, o script grava um JSON com `step`, `status` ("running" / "completed") e `log` em `$env:TEMP\checkup_maint_status.json`.
-3. **Elevação Isolada:** Dispara `Start-Process powershell.exe -ArgumentList "-ExecutionPolicy Bypass -WindowStyle Hidden -File $psTemp" -Verb RunAs`. O UAC do Windows solicita autorização ao usuário apenas para o processo de reparo.
-4. **Polling Reativo (400-500ms):** O frontend lê periodicamente o arquivo transitório, atualizando a barra de progresso, cronômetro e checklist interativo com animações pulsantes no [[Design System]].
-5. **Autolimpeza:** Os arquivos temporários são excluídos automaticamente ao término da rotina.
-
----
-
-## 🛡️ Sanitização com Base64 UTF-16LE
-
-Para proteger o sistema contra interpretação indevida de caracteres especiais ou variáveis pelo `cmd.exe`:
-- Todas as chamadas diretas usam a função `runPowerShellEncoded(script, callback)`.
-- O código PowerShell é convertido para um buffer `utf16le` e serializado em Base64, sendo executado via `powershell.exe -NoProfile -NonInteractive -EncodedCommand <Base64>`.
-
----
-**Navegação:** Voltar para a [[Home]] | Ver [[Arquitetura]] | Ver [[Funcionalidades]] | Ver [[Squad Multi-Agentes]]
+**Navegação:** Voltar para a [[Home]] | Ver [[Catálogo de Rotinas]] | Ver [[Arquitetura]] | Ver [[Funcionalidades]] | Ver [[Squad Multi-Agentes]]

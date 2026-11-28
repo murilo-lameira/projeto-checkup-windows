@@ -1,20 +1,19 @@
+﻿# ==============================================================================
+# INSTALADOR DE TAREFA AGENDADA MENSAL (DESATIVADO)
 # ==============================================================================
-# INSTALADOR DE TAREFA AGENDADA MENSAL (CHECK-UP AUTOMÁTICO)
+# Este script criava uma tarefa agendada como SYSTEM apontando para um script
+# gravável pelo usuário (CriarTarefa.bat / ExecutarCheckup.bat), o que permitia
+# escalonamento de privilégio. A criação foi desativada: o agendamento agora é
+# feito pelo próprio CheckUP Windows, dentro do aplicativo.
 # ==============================================================================
 
-# Exige privilégios de Administrador
-if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Start-Process powershell.exe "-File `"$PSCommandPath`"" -Verb RunAs
-    exit
-}
+$OutputEncoding = [System.Text.Encoding]::UTF8
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-$batPath = "$PSScriptRoot\CriarTarefa.bat"
-
-# Executa o script de criação via CMD
-Start-Process -FilePath "cmd.exe" -ArgumentList "/c `"$batPath`"" -Wait -NoNewWindow
-
-Write-Host "=======================================================" -ForegroundColor Green
-Write-Host " Tarefa Mensal instalada com sucesso!                  " -ForegroundColor Green
-Write-Host " O check-up rodará no dia 1º de cada mês às 09:00.     " -ForegroundColor Green
-Write-Host "=======================================================" -ForegroundColor Green
-pause
+Write-Host "=======================================================" -ForegroundColor Yellow
+Write-Host " Instalar_Rotina.ps1 foi desativado.                   " -ForegroundColor Yellow
+Write-Host " O agendamento do check-up automático agora é feito    " -ForegroundColor Yellow
+Write-Host " pelo próprio aplicativo CheckUP Windows.              " -ForegroundColor Yellow
+Write-Host " Nenhuma tarefa agendada foi criada por este script.   " -ForegroundColor Yellow
+Write-Host "=======================================================" -ForegroundColor Yellow
+exit 0

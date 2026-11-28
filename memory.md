@@ -1,42 +1,67 @@
-# Memory & Architecture - Projeto CheckUP
+# 🧠 Memory & Architecture - Projeto CheckUP Windows (v1.4.0)
 
-Este arquivo serve como "cérebro" das regras, arquitetura, design system e limites da stack tecnológica do projeto, garantindo que o desenvolvimento siga a visão original.
+Este arquivo serve como fonte da verdade das regras, arquitetura, design system e limites da stack tecnológica do projeto.
+> **Estado de versão:** `package.json` está em **v1.3.0**. A release **v1.4.0 está em preparação** (Onda 1 de segurança). O bump é decisão do dono.
 
-## 1. Visão Geral do Produto
-O **CheckUP Windows** é um utilitário de otimização, manutenção e diagnóstico focado em dar ao usuário a sensação de "PC recém-formatado e seguro".
-Deve ser extremamene rápido, responsivo e passar confiança e modernidade.
+## 1. Visão Geral do Produto & Governança do Squad (6 Agentes)
+O **CheckUP Windows** é um utilitário desktop de diagnóstico, telemetria em tempo real (~0% CPU) e otimização profunda focado em dar ao usuário a sensação de "PC recém-formatado e seguro".
+- **Squad Oficial (6 Agentes):** `checkup_dev` (Backend/PowerShell), `checkup_ui_ux` (Design System Stitch/Frontend), `checkup_qa` (Testes/Casos de Borda), `checkup_reviewer` (Segurança/Auditoria), `checkup_doc` (Cofre Obsidian & Regra das 200 Linhas) e `checkup_rea` (Engenharia Reversa REA & Algoritmos Nativos).
 
-## 2. Stack Tecnológica
-- **Frontend:** HTML, CSS, JavaScript (puro, sem frameworks JS complexos).
-- **Backend / Wrapper:** Node.js (Electron).
-- **Core Lógico:** 100% dependente de comandos nativos do **Windows PowerShell**, WMI, e Registro do Windows, executados via `child_process.exec`.
-- **Limitação Crítica:** **Nenhum** instalador de terceiros, executáveis pesados (.exe) ou dependências externas não nativas. Tudo deve usar ferramentas que já vêm com o Windows (`DISM`, `sfc`, `ipconfig`, `winget`, WMI, etc).
+## 2. Stack Tecnológica & Regra Zero Third-Party .exe
+- **Frontend:** HTML5, CSS3, JavaScript puro + **ApexCharts** empacotado localmente (`src/assets/vendor/apexcharts.min.js`, 100% Offline-First).
+- **Backend / Wrapper:** Node.js + Electron (`main.js`). Versões: Electron `^44.11.6`, electron-builder `^26.18.0`.
+- **IPC atual (fato, não alvo):** `main.js` cria a janela com `nodeIntegration: true` e `contextIsolation: false`. O renderer (`src/renderer.js`) chama `child_process` diretamente. `src/preload.js` expõe apenas `checkupBridge` com 2 canais (`getFileIcon` → `get-file-icon`, `relaunchAsAdmin` → `relaunch-as-admin`), e o renderer usa `window.checkupBridge` pelo fallback. **Não existe `checkupAPI` nem whitelist de canais por rotina.** A migração para `contextIsolation: true` + `sandbox` com IPC por rotina está pendente (ver `backlog.md`, item a).
+- **Core Lógico (`core/`):** 100% dependente de comandos nativos do **Windows PowerShell**, WMI/CIM (`Get-CimInstance`), P/Invoke Win32 (`ntdll.dll`, `psapi.dll`, `kernel32.dll!SetProcessInformation`), COM (`Shell.Application`, `Microsoft.Update.Session`) e Registro do Windows. **Sem DLLs de terceiros:** `core/lib/` foi removida na Onda 1.
+- **Limitação Crítica:** **Zero Executáveis de Terceiros** (`.exe` externos proibidos). Toda automação apoia-se em ferramentas legítimas do Windows (`DISM`, `sfc`, `ipconfig`, `netsh`, `winget`, `powercfg`, `defrag`, `Optimize-Volume`, `rstrui.exe`).
 
-## 3. Peculiaridades de Execução (Powershell no Node)
-- Ao usar `exec('powershell.exe -Command "..."')`, o Windows roteia o comando pelo `cmd.exe`.
-- Isso causa problemas de escape. Variáveis no PowerShell (como `$var = 1`) dentro de aspas duplas podem ser engolidas pelo `cmd.exe`.
-- **Regra de Ouro:** Sempre encapsular scripts inline do PowerShell com aspas simples (`'...'`), usar arquivos `.ps1` (e `.bat` para chamá-los via Bypass) ou escapar severamente as variáveis (ex: `` `$var ``).
+## 3. Execução Segura de PowerShell, EcoQoS Real & Rollback Transacional
+- **Blindagem contra `cmd.exe`:** Chamadas dinâmicas usam `runPowerShellEncoded` com Base64 UTF-16LE (`-EncodedCommand`) ou scripts `.ps1` parametrizados.
+- **Despachante Granular (`core/ExecutarRotina.ps1`) + Pre-Validação UAC (`Test-CheckupAdminPrivilege`):**
+  Suporta as **16 rotinas individuais** da aba Otimização (`dns`, `temp`, `trim`, `sfc`, `dism`, `winget`, `wupdate`, `winsxs`, `browserclean`, `explorerclean`, `thumbclean`, `regclean`, `duplicates`, `cloudclean`, `driveraudit`, `processfreeze`) + rotinas auxiliares (`recyclebin`, `battery`, `profile`, `restore`, `restorereg`, `shield`). Tabela completa em `Check Up/Catálogo de Rotinas.md`.
+  - **EcoQoS Win11 & RAM Trimming (`processfreeze`):** `kernel32.dll!SetProcessInformation` com `ProcessPowerThrottling`, medição de delta de WorkingSet (via `psapi!EmptyWorkingSet`) e bloco `finally` com `$p.Dispose()`.
+  - **Rollback de Registro (`restorereg`):** backup `reg export` obrigatório em `%ProgramData%\CheckUP\Backups\Registry` (manifesto v3 com SHA-256) antes de qualquer remoção. Backups antigos em `%LOCALAPPDATA%` não são mais restaurados.
 
-## 4. Design System & UX
-- **Tema Visual:** Dark Mode (Glassmorphism). Fundo com gradiente radial e painéis translúcidos (`background: rgba(30, 30, 30, 0.5); backdrop-filter: blur(20px);`).
-- **Acentos de Cor:** Tons metálicos "Copper" (Cobre) e acentos de ciano/teal (`#2dd4bf`). Classe primária de botão: `.btn-copper`.
-- **Gráficos:** Usamos exclusivamente **ApexCharts** para gráficos circulares, de barra e linhas (Performance, Deep Clean, Bateria).
-- **Notificações:** Sistema de Toast flotante (no canto inferior direito) usando `setStatus(type, title, message)` em JS, com suporte a overlay de carregamento (`loadingOverlay`) travando a UI em operações críticas e demoradas.
+## 4. Design System Obsidian Telemetry (Google Stitch) & Grid 6 Colunas
+- **Estética:** Dark Glassmorphism (`--bg-obsidian: #0c0e14`, `--surface-card: rgba(19, 23, 34, 0.72)`, `backdrop-filter: blur(16px)`), iluminação atmosférica *Stitch Ambient Glow* e acentos em Cobre (`--copper-primary: #cf663f`), Esmeralda (`#10b981`) e Ciano (`#06b6d4`).
+- **Tipografia Tríade:** `Space Grotesk` (números hero e scores), `Geist` (interface) e `JetBrains Mono` (telemetria). Hoje carregadas do Google Fonts, o que conflita com o offline-first (ver backlog, item e).
+- **Feedback Visual & Contrato JSON:** Badges de economia real (MB disco / MB RAM), selos de privilégio UAC e **selos de risco** (Seguro / Atenção / Irreversível) com confirmação antes de rotinas destrutivas.
 
-## 5. Estrutura do Layout (Grid)
-O Dashboard (`.dashboard-grid`) baseia-se num CSS Grid de 6 colunas (`grid-template-columns: repeat(6, 1fr)`). Os painéis (Cards) ocupam espaços específicos, frequentemente usando a classe auxiliar `span-2` (`grid-column: span 2;`). 
-Ao reorganizar, considere sempre o fluxo de leitura e não quebre a hierarquia visual (Hardware > Otimização > Rede/Segurança).
+## 5. Resiliência Operacional & Ciclo de Vida
+- **Zero Broken State & Auto-Elevação UAC:** Detecção de integridade e relançamento administrativo transparente (`relaunch-as-admin`).
+- **Blindagem Contra Auto-Deleção Portátil:** Toda limpeza em `%TEMP%` aplica obrigatoriamente `-Exclude "*checkup*"`. Não segue junctions; checa a cadeia inteira de ancestrais.
+- **Governança Git (`.gitattributes`):** Fins de linha `lf` para `.md`, UTF-8 **sem** BOM. **Exceção:** `core/*.ps1` usa UTF-8 **com BOM** e CRLF, porque o Windows PowerShell 5.1 lê arquivo sem BOM como ANSI. Não "corrija" esses arquivos para LF sem BOM.
 
-## 6. Resiliência de Telemetria & Ciclo de Vida (v1.2.0)
-- **Zero Broken State:** O dashboard NUNCA deve ser exibido com campos em branco ou com banner vermelho de "Dados Ausentes" caso o arquivo de diagnóstico ainda não exista. Deve ser acionada a função `populateBasicHardwareFallback()`, lendo CPU (`os.cpus()`), RAM total (`os.totalmem()`), identificador de Windows e volumes de disco A: a Z: via chamada síncrona `fs.statfsSync()`, atualizando `cachedDiskUsage`, calculando uptime e mantendo o status em "Telemetria Rápida Ativa".
-- **Resolução Multi-Caminho & Persistência Dupla:** Utilize sempre a função centralizada `resolveDadosAtuaisJsonPath()` e `possiblePaths` com suporte a `%USERPROFILE%\checkup_relatorios`, garantindo persistência de relatórios e histórico mesmo em limpezas de temporários.
-- **Blindagem Contra Auto-Deleção Portátil:** O aplicativo portátil Electron roda extraído em `%TEMP%\checkup-windows`. Toda e qualquer rotina de limpeza de temporários (PowerShell ou Batch) DEVE excluir `*checkup*` (`-Exclude "*checkup*"`) para não deletar os scripts `core/` e binários em execução.
-- **Watchdogs em Ferramentas Nativas:** Rotinas pesadas como `DISM /RestoreHealth` devem rodar com timeout de proteção (ex: Job PowerShell com timeout de 180s) para evitar travamentos indefinidos quando os serviços do Windows Update estiverem inacessíveis.
-- **Blindagem do Main Process:** Tratar injeções de `ELECTRON_RUN_AS_NODE=1`, garantir trava de instância única (`app.requestSingleInstanceLock()`), gravar logs em `%USERPROFILE%\checkup_app.log` e usar timeout preventivo de 1.5s no `ready-to-show` para que a janela nunca fique invisível.
-- **Modernização CIM Total:** Abolir completamente o uso de `Get-WmiObject` no `core/checkup.ps1` e demais scripts; utilizar exclusivamente `Get-CimInstance` para evitar travamentos e incompatibilidades em versões modernas do Windows 11.
+## 6. Governança Documental & Regra das 200 Linhas
+- Nenhum arquivo `.md` do repositório pode ultrapassar **200 linhas** (meta segura `<= 175` linhas).
+- Sincronização obrigatória com o cofre `Check Up/` e `backlog.md`.
+- Execução mandatória de `npm run validate` (`scripts/validate-qa.js`, seções 1 a 4).
 
-## 7. Lembretes para Próximas Atualizações
-- Sempre verifique o `backlog.md` antes de codar novas features.
-- Atualize sempre a documentação no Obsidian (`Check Up/Funcionalidades.md`) assim que um novo módulo PowerShell/CIM for implementado e testado.
-- Execute sempre `npm run validate` antes de submeter alterações de código.
+## 7. Onda 1 de Segurança: princípio de elevação e decisões travadas
+Aprovada pelo dono. Estas regras valem para qualquer código novo.
 
+**Princípio:** processo elevado não lê nem escreve em pasta controlada pelo usuário. Limpeza de perfil roda sem elevação.
+- **Sem elevação (exit 6 se o app estiver elevado, `requiresNoAdmin`):** `temp -Modo user`, `browserclean`, `explorerclean`, `thumbclean`, `cloudclean`, `duplicates`, `battery`, `recyclebin`. Também sem elevação: `driveraudit`, `winget`, `processfreeze`, `regclean` (scan) e `restore -Modo abrir` (o `rstrui.exe` pede o próprio UAC).
+- **Com elevação:** `sfc`, `dism`, `winsxs`, `wupdate`, `trim`, `shield`, `dns`, `profile`, `restore`, `restorereg`, `regclean -Modo apply` e `temp -Modo system`.
+- **Códigos de saída:** 5 = falta de admin; 6 = rotina de perfil com app elevado; 41 = pasta de status protegida recusada (`checkup.ps1`); 2 = parâmetros ou itens recusados.
+
+**Contrato de status (elevado):**
+- O renderer (não elevado) sorteia o nome `checkup-<32 hex>` e passa **só o nome** e o SID do usuário. Nunca passa caminho.
+- O próprio processo elevado cria `%SystemRoot%\Temp\<nome>` via `core/PastaStatusElevada.ps1` (`New-CheckupElevatedStatusDir`). Recusa se já existir, se for reparse point ou se dono/conteúdo não for o esperado.
+- ACL: SYSTEM e Administradores com controle total; SID do usuário só leitura; dono Administradores. A pasta é apagada pelo próprio elevado no fim.
+
+**Itens de registro (apply):**
+- Só HKLM. A prévia é gerada pelo scan; o apply recebe só os itens aprovados, por `-ItemsB64` ou `-ItemsFile` + `-ItemsSha256` (obrigatório para processo elevado).
+- Backup `reg export` obrigatório em `%ProgramData%\CheckUP\Backups\Registry`. `restorereg` só lê essa pasta, com whitelist e cabeçalhos conferidos.
+
+**Agendamento:** script em `%ProgramData%\CheckUP` criado com `New-CheckupSecureDirectory`; tarefa `CheckUP_Windows_Mensal` com caminhos absolutos. Nunca tarefa SYSTEM apontando para pasta gravável pelo usuário. `.bat` (`CriarTarefa.bat`, `ExecutarCheckup.bat`, `Ferramenta_Reparo.bat`) e `Instalar_Rotina.ps1` estão desativados.
+
+**Proibições (validadas por `npm run validate`, seção 4):**
+- `Remove-Item -Recurse` em scripts gerados (PS 5.1 segue junctions).
+- `cmd /c` junto com `-Verb RunAs`.
+- `icacls /T`.
+- `.bat` previsível em `%TEMP%` seguido de RunAs.
+- DLLs em `core/` ou pasta `core/lib`.
+
+**Empacotamento:** `extraResources` = só `core/**`. `relatorios/**` saiu do pacote.
+
+**Pendente (não é regra de hoje, é dívida registrada):** `nodeIntegration: true` continua. A migração para `contextIsolation` fica para uma onda própria (ver `backlog.md`).

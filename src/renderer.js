@@ -1,4 +1,4 @@
-const { exec } = require('child_process');
+const { exec, execFile } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -19,7 +19,7 @@ let diskCharts = [];
 let realtimeMetricsRunning = false;
 let isAppPaused = false; // <-- NOVA TRAVA GLOBAL
 let smoothRealtimeValues = [0, 0, 0];
-let uptimeChart, tempChart, diskTempChart;
+let uptimeChart, tempChart, diskTempChart, deepCleanChartInstance = null;
 let installedProgramsList = [];
 
 function escapeHtml(text) {
@@ -38,16 +38,16 @@ function showToast(type = 'info', title = '', message = '', durationMs = 4000) {
     const toast = document.createElement('div');
     toast.className = `toast toast-${type}`;
 
-    let iconClass = 'fa-circle-info';
+    let iconName = 'info';
     let iconColor = '#cf663f';
     if (type === 'success') {
-        iconClass = 'fa-circle-check';
+        iconName = 'check_circle';
         iconColor = '#2dd4bf';
     } else if (type === 'error') {
-        iconClass = 'fa-circle-xmark';
+        iconName = 'error';
         iconColor = '#ef4444';
     } else if (type === 'warning') {
-        iconClass = 'fa-triangle-exclamation';
+        iconName = 'warning';
         iconColor = '#fbbf24';
     }
 
@@ -56,7 +56,7 @@ function showToast(type = 'info', title = '', message = '', durationMs = 4000) {
         : '';
 
     toast.innerHTML = `
-        <i class="fa-solid ${iconClass} toast-icon" style="color: ${iconColor};"></i>
+        <span class="material-symbols-outlined toast-icon" style="color: ${iconColor};">${iconName}</span>
         <div class="toast-message">
             ${titleHtml}
             <div>${escapeHtml(message)}</div>
@@ -82,10 +82,14 @@ window.addEventListener('DOMContentLoaded', () => {
     const navTabs = document.querySelectorAll('.nav-tab');
     navTabs.forEach(tab => {
         tab.addEventListener('click', () => {
-            document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.nav-tab').forEach(t => {
+                t.classList.remove('active');
+                t.setAttribute('aria-selected', 'false');
+            });
             document.querySelectorAll('.page-view').forEach(p => p.style.display = 'none');
             
             tab.classList.add('active');
+            tab.setAttribute('aria-selected', 'true');
             const targetId = tab.dataset.target;
             const targetPage = document.getElementById(targetId);
             
@@ -135,12 +139,12 @@ window.addEventListener('DOMContentLoaded', () => {
             navigator.clipboard.writeText(text).then(() => {
                 const originalHtml = btnCopySpecs.innerHTML;
                 btnCopySpecs.innerHTML = '<span class="material-symbols-outlined" style="font-size: 15px; color: #10b981;">check</span> <span style="color: #10b981;">Copiado!</span>';
-                setStatus('Especificações copiadas para a área de transferência!', 'success');
+                setStatus('success', 'Especificações Copiadas', 'Especificações copiadas para a área de transferência!');
                 setTimeout(() => {
                     btnCopySpecs.innerHTML = originalHtml;
                 }, 2500);
             }).catch(() => {
-                setStatus('Não foi possível copiar para a área de transferência.', 'warning');
+                setStatus('warning', 'Aviso de Área de Transferência', 'Não foi possível copiar para a área de transferência.');
             });
         });
     }
@@ -174,6 +178,64 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btnRecStartup')?.addEventListener('click', () => navigateToTab('otimizacaoPage'));
     document.getElementById('btnRecEnergy')?.addEventListener('click', () => navigateToTab('otimizacaoPage'));
     document.getElementById('btnRecShield')?.addEventListener('click', () => navigateToTab('otimizacaoPage'));
+
+    const btnIgnoreAllAnomalies = document.getElementById('btnIgnoreAllAnomalies');
+    if (btnIgnoreAllAnomalies) {
+        const handleIgnoreAllAnomalies = () => {
+            const recsList = document.querySelector('.recommendations-list');
+            const recsBadge = document.querySelector('.recs-count-badge');
+            if (recsList) {
+                recsList.querySelectorAll('.rec-action-item').forEach(item => {
+                    item.style.display = 'none';
+                });
+                if (!recsList.querySelector('.recs-ignored-empty')) {
+                    const emptyMsg = document.createElement('div');
+                    emptyMsg.className = 'recs-ignored-empty';
+                    emptyMsg.style.cssText = 'color: #a1a1aa; font-size: 12px; text-align: center; padding: 18px 8px;';
+                    emptyMsg.innerText = 'Todas as recomendações pendentes foram silenciadas.';
+                    recsList.appendChild(emptyMsg);
+                }
+            }
+            if (recsBadge) {
+                recsBadge.innerText = '0 Ações Pendentes';
+            }
+            btnIgnoreAllAnomalies.style.display = 'none';
+            showToast('info', 'Recomendações Ocultadas', 'As anomalias pendentes foram marcadas como ignoradas nesta sessão.');
+        };
+        btnIgnoreAllAnomalies.addEventListener('click', handleIgnoreAllAnomalies);
+        btnIgnoreAllAnomalies.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleIgnoreAllAnomalies();
+            }
+        });
+    }
+
+    window.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        const customDialog = document.getElementById('customDialogModal');
+        if (customDialog && !customDialog.classList.contains('hidden')) {
+            const btnCancel = document.getElementById('btnDialogCancel');
+            const btnConfirm = document.getElementById('btnDialogConfirm');
+            if (btnCancel && btnCancel.style.display !== 'none') {
+                btnCancel.click();
+            } else if (btnConfirm) {
+                btnConfirm.click();
+            }
+            return;
+        }
+        const batModal = document.getElementById('batteryModal');
+        if (batModal && !batModal.classList.contains('hidden')) {
+            batModal.classList.add('hidden');
+            return;
+        }
+        const maintModal = document.getElementById('maintenanceModal');
+        const maintFooterEl = document.getElementById('maintFooter');
+        const btnCloseMaintEl = document.getElementById('btnCloseMaintenance');
+        if (maintModal && !maintModal.classList.contains('hidden') && maintFooterEl && maintFooterEl.style.display !== 'none' && btnCloseMaintEl) {
+            btnCloseMaintEl.click();
+        }
+    });
     
     const activeSchedulesDiv = document.getElementById('activeSchedules');
 
@@ -348,11 +410,15 @@ window.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    let isNetworkSampleRunning = false;
+
     function monitorNetworkUsage() {
-        if (isAppPaused) return; // Congela o gráfico de rede se a tela de loading estiver ativa
+        if (isAppPaused || isNetworkSampleRunning) return; // Congela o gráfico de rede se a tela de loading estiver ativa ou coleta em curso
+        isNetworkSampleRunning = true;
 
         // Utilitário nativo do Windows (netstat -e) executado em ~30ms, sem overhead do PowerShell
         exec('netstat -e', { timeout: 1500 }, (error, stdout) => {
+            isNetworkSampleRunning = false;
             if (!error && stdout && !isAppPaused) {
                 try {
                     const match = stdout.match(/Bytes\s+(\d+)\s+(\d+)/i);
@@ -396,10 +462,10 @@ window.addEventListener('DOMContentLoaded', () => {
             const [smoothCpuValue, smoothRamValue, smoothDiskValue] = smoothRealtimeValues;
 
             if (sysChart) sysChart.updateSeries(smoothRealtimeValues, false);
+            const usedRamGb = totalMem > 0 ? ((totalMem - freeMem) / (1024 ** 3)).toFixed(1) : '0.0';
+            const totalRamGb = totalMem > 0 ? (totalMem / (1024 ** 3)).toFixed(0) : '0';
             const values = {
-                radCpuVal: `${Math.round(smoothCpuValue)}%`,
-                radRamVal: `${Math.round(smoothRamValue)}%`,
-                radDiskVal: `${Math.round(smoothDiskValue)}%`,
+                radRamVal: `${usedRamGb} / ${totalRamGb} GB`,
                 insightCpuValue: `${Math.round(smoothCpuValue)}%`,
                 insightRamValue: `${Math.round(smoothRamValue)}%`,
                 insightDiskValue: `${Math.round(smoothDiskValue)}%`
@@ -492,24 +558,39 @@ window.addEventListener('DOMContentLoaded', () => {
     function setStatus(type, title, message) {
         if (!logArea) return;
         const icons = { 'success': '✅', 'error': '🚨', 'warning': '⚠️', 'info': 'ℹ️', 'action': '⚙️' };
+        const safeType = icons[type] ? type : 'info';
         logArea.innerHTML = `
-            <div class="status-message status-${type === 'action' ? 'info' : type}">
-                <div class="status-icon">${icons[type]}</div>
+            <div class="status-message status-${safeType === 'action' ? 'info' : safeType}">
+                <div class="status-icon">${icons[safeType]}</div>
                 <div class="status-text">
-                    <strong>${title}</strong>
-                    <span>${message}</span>
+                    <strong>${escapeHtml(title)}</strong>
+                    <span>${escapeHtml(message)}</span>
                 </div>
             </div>
         `;
     }
 
     // === SISTEMA DE DIÁLOGOS MODAIS (DARK GLASSMORPHISM) ===
-    function showDialog({ title = 'Confirmação', message = '', icon = '🔔', confirmText = 'Confirmar', cancelText = 'Cancelar', isAlert = false }) {
+    // Fecha (como "Cancelar") um diálogo que ainda esteja aberto quando outro é pedido
+    let activeDialogCancel = null;
+
+    /**
+     * Diálogo modal acessível.
+     *  - initialFocus: 'cancel' (padrão nas confirmações) | 'confirm' (padrão nos alertas)
+     *  - body: nó DOM opcional exibido entre a mensagem e os botões (ex.: prévia do registro)
+     *  - wide: card mais largo, para listas
+     *  - returnFocus: elemento que recebe o foco ao fechar (padrão: o que estava focado ao abrir)
+     * Esc cancela, Tab/Shift+Tab ficam presos dentro do card.
+     */
+    function showDialog({ title = 'Confirmação', message = '', icon = '🔔', confirmText = 'Confirmar', cancelText = 'Cancelar', isAlert = false, initialFocus, body = null, wide = false, returnFocus = null }) {
+        if (typeof activeDialogCancel === 'function') activeDialogCancel();
         return new Promise((resolve) => {
             const modal = document.getElementById('customDialogModal');
+            const card = modal ? modal.querySelector('.custom-dialog-card') : null;
             const iconEl = document.getElementById('dialogIcon');
             const titleEl = document.getElementById('dialogTitle');
             const msgEl = document.getElementById('dialogMessage');
+            const bodyEl = document.getElementById('dialogBody');
             const btnCancel = document.getElementById('btnDialogCancel');
             const btnConfirm = document.getElementById('btnDialogConfirm');
 
@@ -537,25 +618,97 @@ window.addEventListener('DOMContentLoaded', () => {
                 }
             }
 
-            modal.classList.remove('hidden');
+            if (bodyEl) {
+                bodyEl.replaceChildren();
+                if (body instanceof Node) {
+                    bodyEl.appendChild(body);
+                    bodyEl.hidden = false;
+                } else {
+                    bodyEl.hidden = true;
+                }
+            }
+            if (card) card.classList.toggle('custom-dialog-card--wide', !!wide);
 
+            const opener = (returnFocus instanceof HTMLElement)
+                ? returnFocus
+                : (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+
+            modal.classList.remove('hidden');
+            modal.setAttribute('aria-hidden', 'false');
+
+            const focusTarget = (isAlert || initialFocus === 'confirm' || !btnCancel) ? btnConfirm : btnCancel;
+            // Aguarda o overlay sair de visibility:hidden antes de focar
+            requestAnimationFrame(() => { try { focusTarget.focus(); } catch (_) {} });
+
+            function getFocusable() {
+                const scope = card || modal;
+                return Array.from(scope.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+                    .filter(el => !el.disabled && !el.hidden && el.offsetParent !== null);
+            }
+
+            function onKeyDown(ev) {
+                if (ev.key === 'Escape') {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    cleanup(isAlert ? true : false);
+                    return;
+                }
+                if (ev.key !== 'Tab') return;
+                const focusable = getFocusable();
+                if (focusable.length === 0) { ev.preventDefault(); return; }
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+                const inside = (card || modal).contains(document.activeElement);
+                if (ev.shiftKey && (document.activeElement === first || !inside)) {
+                    ev.preventDefault();
+                    last.focus();
+                } else if (!ev.shiftKey && (document.activeElement === last || !inside)) {
+                    ev.preventDefault();
+                    first.focus();
+                }
+            }
+
+            let closed = false;
             function cleanup(result) {
+                if (closed) return;
+                closed = true;
+                activeDialogCancel = null;
                 modal.classList.add('hidden');
+                modal.setAttribute('aria-hidden', 'true');
                 btnConfirm.removeEventListener('click', onConfirm);
                 if (btnCancel) btnCancel.removeEventListener('click', onCancel);
+                document.removeEventListener('keydown', onKeyDown, true);
+                if (bodyEl) { bodyEl.replaceChildren(); bodyEl.hidden = true; }
+                if (card) card.classList.remove('custom-dialog-card--wide');
+                if (opener && document.contains(opener)) {
+                    try { opener.focus(); } catch (_) {}
+                }
                 resolve(result);
             }
 
             function onConfirm() { cleanup(true); }
             function onCancel() { cleanup(false); }
 
+            activeDialogCancel = () => cleanup(false);
             btnConfirm.addEventListener('click', onConfirm);
             if (btnCancel) btnCancel.addEventListener('click', onCancel);
+            document.addEventListener('keydown', onKeyDown, true);
         });
     }
 
-    function showConfirm(message, title = 'Confirmação', icon = '⚠️') {
-        return showDialog({ title, message, icon, isAlert: false });
+    function showConfirm(arg1, arg2 = 'Confirmação', arg3 = '⚠️') {
+        if (typeof arg3 === 'function') {
+            const title = arg1;
+            const message = arg2;
+            const callback = arg3;
+            return showDialog({ title, message, icon: '🛡️', isAlert: false }).then(async (confirmed) => {
+                if (confirmed && typeof callback === 'function') {
+                    await callback();
+                }
+                return confirmed;
+            });
+        }
+        return showDialog({ title: arg2, message: arg1, icon: arg3, isAlert: false });
     }
 
     function showAlert(message, title = 'Aviso do Sistema', icon = 'ℹ️') {
@@ -564,12 +717,13 @@ window.addEventListener('DOMContentLoaded', () => {
 
     function resolveDadosAtuaisJsonPath() {
         const possibleDirs = [
+            // Primeiro: destino do diagnóstico elevado (copiado da pasta protegida pelo renderer)
+            path.join(os.homedir(), 'checkup_relatorios'),
             path.join(projectRoot, 'relatorios'),
             path.join(projectRoot, 'core', 'relatorios'),
             path.join(process.cwd(), 'relatorios'),
             path.join(path.dirname(process.execPath), 'relatorios'),
             path.join(__dirname, '..', 'relatorios'),
-            path.join(os.homedir(), 'checkup_relatorios'),
             path.join(os.tmpdir(), 'checkup_relatorios'),
             path.join(projectRoot, 'core'),
             projectRoot,
@@ -638,7 +792,7 @@ window.addEventListener('DOMContentLoaded', () => {
             if (valDisksArea && drives.length > 0) {
                 let disksHtml = '<table><tr><th>Drive</th><th>Uso</th><th>Livre</th><th>Total</th><th>Visual</th></tr>';
                 drives.forEach((d, index) => {
-                    disksHtml += `<tr><td>${d.Drive}</td><td>${d.Uso}</td><td>${d.Livre}</td><td>${d.Total}</td><td><div class="disk-chart" id="diskChart${index}"></div></td></tr>`;
+                    disksHtml += `<tr><td>${escapeHtml(d.Drive)}</td><td>${escapeHtml(d.Uso)}</td><td>${escapeHtml(d.Livre)}</td><td>${escapeHtml(d.Total)}</td><td><div class="disk-chart" id="diskChart${index}"></div></td></tr>`;
                 });
                 disksHtml += '</table>';
                 valDisksArea.innerHTML = disksHtml;
@@ -783,9 +937,10 @@ window.addEventListener('DOMContentLoaded', () => {
 
                 if (document.getElementById('valUptime')) document.getElementById('valUptime').innerText = uptimeStr || '--';
 
-                if (uptimeChart) { uptimeChart.destroy(); }
-                if (document.querySelector("#uptimeChart")) {
-                    uptimeChart = new ApexCharts(document.querySelector("#uptimeChart"), {
+                if (uptimeChart) { uptimeChart.destroy(); uptimeChart = null; }
+                const uptimeChartEl = document.querySelector("#uptimeChart");
+                if (uptimeChartEl && uptimeChartEl.offsetParent !== null) {
+                    uptimeChart = new ApexCharts(uptimeChartEl, {
                         series: [uptimePercent],
                         chart: { 
                             type: 'radialBar', 
@@ -853,13 +1008,18 @@ window.addEventListener('DOMContentLoaded', () => {
                 }
 
                 // --- TEMP CPU ---
-                const tempStr = data.Processador.Temp || 'N/A';
+                const tempStr = data.Processador.Temp || (data.CPU && data.CPU.Temp_C ? `${data.CPU.Temp_C} °C` : 'N/A');
                 const cpuStyle = resolveTempStyle(tempStr);
 
                 const valCpuTempEl = document.getElementById('valCpuTemp');
                 const valCpuStatusEl = document.getElementById('valCpuTempStatus');
+                const valCpuTempBadgeEl = document.getElementById('valCpuTempBadge');
                 if (valCpuTempEl) { valCpuTempEl.innerText = cpuStyle.display; valCpuTempEl.style.color = cpuStyle.color; }
                 if (valCpuStatusEl) { valCpuStatusEl.innerText = cpuStyle.status; valCpuStatusEl.style.color = cpuStyle.color; }
+                if (valCpuTempBadgeEl) {
+                    valCpuTempBadgeEl.innerText = cpuStyle.isNA ? '--°C' : cpuStyle.display.replace(/\s+/g, '');
+                    valCpuTempBadgeEl.style.color = cpuStyle.isNA ? '' : cpuStyle.color;
+                }
 
                 if (tempChart) { tempChart.destroy(); }
                 const tempChartEl = document.querySelector('#tempChart');
@@ -938,9 +1098,13 @@ window.addEventListener('DOMContentLoaded', () => {
                     diskTempChart.render();
                 }
                 
-                if (document.getElementById('radCpuVal')) document.getElementById('radCpuVal').innerText = cpuVal + '%';
-                if (document.getElementById('radRamVal')) document.getElementById('radRamVal').innerText = ramVal + '%';
-                if (document.getElementById('radDiskVal')) document.getElementById('radDiskVal').innerText = diskVal + '%';
+                if (document.getElementById('insightCpuValue')) document.getElementById('insightCpuValue').innerText = cpuVal + '%';
+                if (document.getElementById('insightRamValue')) document.getElementById('insightRamValue').innerText = ramVal + '%';
+                if (document.getElementById('insightDiskValue')) document.getElementById('insightDiskValue').innerText = diskVal + '%';
+                const primaryDiskFree = Array.isArray(data.Discos) && data.Discos[0] && data.Discos[0].Livre ? `${data.Discos[0].Livre} livres` : null;
+                if (primaryDiskFree && document.getElementById('radDiskVal')) {
+                    document.getElementById('radDiskVal').innerText = primaryDiskFree;
+                }
                 if (sysChart) sysChart.updateSeries([cpuVal, ramVal, diskVal], false);
 
                 const health = data.Saude || {};
@@ -1011,7 +1175,7 @@ window.addEventListener('DOMContentLoaded', () => {
                 }
                 if (healthDetails) {
                     if (healthIssues.length > 0 || healthWarnings.length > 0) {
-                        healthDetails.innerText = `${healthIssues.length} erro(s)/aviso(s) detectado(s). Verifique as recomendações.`;
+                        healthDetails.innerText = `${healthIssues.length + healthWarnings.length} alerta(s)/aviso(s) detectado(s). Verifique as recomendações.`;
                     } else {
                         healthDetails.innerText = '0 erros críticos detectados nas últimas 48h.';
                     }
@@ -1029,21 +1193,6 @@ window.addEventListener('DOMContentLoaded', () => {
                     recommendationStatus.innerText = 'RECOMENDAÇÃO';
                 }
                 if (recommendationText) recommendationText.className = 'health-item health-item-' + recommendationLevel;
-
-                if (healthDetails) {
-                    [...healthIssues.map(message => ({ className: 'health-item-danger', message })), ...healthWarnings.map(message => ({ className: 'health-item-warning', message }))].forEach(itemData => {
-                        const item = document.createElement('div');
-                        item.className = 'health-item ' + itemData.className;
-                        item.innerText = itemData.message;
-                        healthDetails.appendChild(item);
-                    });
-                    if (!healthIssues.length && !healthWarnings.length) {
-                        const item = document.createElement('div');
-                        item.className = 'health-item health-item-success';
-                        item.innerText = 'OK  Nenhum problema crítico detectado';
-                        healthDetails.appendChild(item);
-                    }
-                }
 
                 const systemErrors = Array.isArray(data.Erros) ? data.Erros : (data.Erros ? [data.Erros] : []);
                 const errorsStatus = document.getElementById('errorsStatus');
@@ -1092,7 +1241,7 @@ window.addEventListener('DOMContentLoaded', () => {
                     let disksHtml = '<table><tr><th>Drive</th><th>Uso</th><th>Livre</th><th>Total</th><th>Visual</th></tr>';
                     if (data.Discos && data.Discos.length > 0) {
                         data.Discos.forEach((d, index) => {
-                            disksHtml += `<tr><td>${d.Drive}</td><td>${d.Uso}</td><td>${d.Livre}</td><td>${d.Total}</td><td><div class="disk-chart" id="diskChart${index}"></div></td></tr>`;
+                            disksHtml += `<tr><td>${escapeHtml(d.Drive)}</td><td>${escapeHtml(d.Uso)}</td><td>${escapeHtml(d.Livre)}</td><td>${escapeHtml(d.Total)}</td><td><div class="disk-chart" id="diskChart${index}"></div></td></tr>`;
                         });
                     } else {
                         disksHtml += '<tr><td colspan="5">Nenhum disco detectado</td></tr>';
@@ -1156,13 +1305,15 @@ window.addEventListener('DOMContentLoaded', () => {
 
         processList.forEach(p => {
             const safeName = escapeHtml(p.Nome);
+            const safePid = escapeHtml(p.PID);
+            const safeRam = escapeHtml(p.RAM);
             procHtml += `
                 <tr>
                     <td style="font-weight: 500; color: #ffffff;" title="${safeName}">${safeName}</td>
-                    <td style="color: #a1a1aa; font-family: monospace;">${p.PID}</td>
-                    <td style="color: #fbbf24; font-weight: 600;">${p.RAM} MB</td>
+                    <td style="color: #a1a1aa; font-family: monospace;">${safePid}</td>
+                    <td style="color: #fbbf24; font-weight: 600;">${safeRam} MB</td>
                     <td style="text-align: center;">
-                        <button class="btn-kill-proc" data-pid="${p.PID}" data-name="${safeName}" title="Encerrar Processo">
+                        <button class="btn-kill-proc" data-pid="${safePid}" data-name="${safeName}" title="Encerrar Processo">
                             ✕ Encerrar
                         </button>
                     </td>
@@ -1182,12 +1333,47 @@ window.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    const CRITICAL_PROCESS_NAMES = new Set([
+        'csrss', 'wininit', 'winlogon', 'lsass', 'smss', 'services', 'svchost',
+        'dwm', 'msmpeng', 'system', 'registry', 'fontdrvhost',
+        'lsaiso', 'sihost', 'audiodg', 'memory compression', 'secure system'
+    ]);
+
+    function isCriticalProcessName(procName) {
+        const base = String(procName || '').trim().toLowerCase().replace(/\.exe$/, '');
+        return base !== '' && CRITICAL_PROCESS_NAMES.has(base);
+    }
+
+    // Nome real da imagem do PID via tasklist (sem shell); '' se não for possível determinar
+    function getProcessImageName(pidNum) {
+        return new Promise((resolve) => {
+            execFile('tasklist.exe', ['/FI', `PID eq ${pidNum}`, '/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 8000 }, (err, stdout) => {
+                if (err || !stdout) return resolve('');
+                const m = String(stdout).match(/^"([^"]+)","(\d+)"/m);
+                resolve(m && Number(m[2]) === pidNum ? m[1] : '');
+            });
+        });
+    }
+
     async function killProcess(pid, name) {
         if (!pid) return;
         const cleanPid = parseInt(pid, 10);
         if (isNaN(cleanPid) || cleanPid <= 0) return;
 
         const safeName = String(name || '').replace(/[\r\n"']/g, '');
+
+        // Denylist de processos críticos do Windows: confere o nome exibido e o nome real do PID
+        const realImageName = await getProcessImageName(cleanPid);
+        // Falha fechada: sem o nome real do PID não há como garantir que não é um processo crítico
+        if (!realImageName) {
+            showToast('warning', 'Processo Não Verificado', `Não foi possível confirmar o nome real do PID ${cleanPid} (processo já encerrado ou sem acesso). Por segurança, o CheckUP não vai encerrá-lo.`);
+            return;
+        }
+        if (cleanPid === 4 || isCriticalProcessName(safeName) || isCriticalProcessName(realImageName)) {
+            showToast('warning', 'Processo Protegido', `"${safeName || realImageName}" é um processo crítico do Windows e não pode ser encerrado pelo CheckUP.`);
+            return;
+        }
+
         const confirmKill = await showConfirm(`Deseja realmente encerrar o processo "${safeName}" (PID: ${cleanPid})?\n\nEssa ação fechará o aplicativo forçadamente.`, 'Encerrar Processo', '⚠️');
         if (!confirmKill) return;
 
@@ -1196,8 +1382,15 @@ window.addEventListener('DOMContentLoaded', () => {
         exec(`taskkill /PID ${cleanPid} /F`, (err) => {
             if (err) {
                 // Fallback para processos protegidos usando PowerShell com elevação
-                const psElevated = `powershell.exe -NoProfile -Command "Start-Process powershell.exe -ArgumentList '-NoProfile -Command Stop-Process -Id ${cleanPid} -Force' -Verb RunAs -WindowStyle Hidden -Wait"`;
-                exec(psElevated, async (psErr) => {
+                // Launcher elevado comum (powershell.exe por caminho absoluto, exit code repassado)
+                let killArgLine = null;
+                try {
+                    if (!Number.isInteger(cleanPid) || cleanPid <= 0) throw new Error('PID inválido.');
+                    killArgLine = buildElevatedScriptArgLine(`Stop-Process -Id ${cleanPid} -Force -ErrorAction Stop`);
+                } catch (_) {}
+                const killElevated = killArgLine ? runElevated(killArgLine) : Promise.resolve({ code: 1 });
+                killElevated.then(async ({ code }) => {
+                    const psErr = code !== 0;
                     if (psErr) {
                         setStatus('error', 'Falha ao Encerrar', `Não foi possível finalizar "${safeName}" (PID: ${cleanPid}). Permissão negada.`);
                         await showAlert(`Falha ao encerrar o processo "${safeName}". Pode requerer permissão elevada ou ser um processo protegido do Windows.`, 'Permissão Negada', '🚨');
@@ -1220,7 +1413,7 @@ window.addEventListener('DOMContentLoaded', () => {
             btnRefreshProcesses.innerHTML = '<span>⏳</span>';
         }
 
-        const psCmd = 'powershell.exe -NoProfile -Command "Get-Process | Sort-Object WorkingSet -Descending | Select-Object -First 6 @{N=\'Nome\';E={$_.Name}}, @{N=\'PID\';E={$_.Id}}, @{N=\'RAM\';E={[math]::Round($_.WorkingSet / 1MB, 1)}} | ConvertTo-Json -Compress"';
+        const psCmd = `"${getPowerShellExe()}" ` + '-NoProfile -Command "Get-Process | Sort-Object WorkingSet -Descending | Select-Object -First 6 @{N=\'Nome\';E={$_.Name}}, @{N=\'PID\';E={$_.Id}}, @{N=\'RAM\';E={[math]::Round($_.WorkingSet / 1MB, 1)}} | ConvertTo-Json -Compress"';
 
         exec(psCmd, { maxBuffer: 1024 * 1024 * 5 }, (err, stdout) => {
             if (btnRefreshProcesses) {
@@ -1265,9 +1458,421 @@ window.addEventListener('DOMContentLoaded', () => {
     function runPowerShellEncoded(script, callback, options = {}) {
         const b64 = Buffer.from(script, 'utf16le').toString('base64');
         const maxBuffer = options.maxBuffer || (1024 * 1024 * 10);
-        exec(`powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${b64}`, { maxBuffer }, (err, stdout, stderr) => {
+        // execFile (sem cmd.exe): evita o limite de 8191 caracteres e qualquer reinterpretação pelo CMD
+        execFile(getPowerShellExe(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', b64], { maxBuffer, windowsHide: true }, (err, stdout, stderr) => {
             if (callback) callback(err, stdout, stderr);
         });
+    }
+
+    // =========================================================
+    // === EXECUÇÃO ELEVADA SEGURA (sem .bat/.ps1 previsíveis em %TEMP%) ===
+    // =========================================================
+    // Limite prático de linha de comando do CreateProcess (32767) com folga
+    const MAX_ELEVATED_CMDLINE = 30000;
+
+    // O PowerShell aceita ' e as aspas tipográficas U+2018, U+2019, U+201A e U+201B como
+    // aspa simples: cada uma é dobrada (o par vira um caractere literal dentro da string).
+    function psSingleQuote(value) {
+        return `'${String(value).replace(/['‘’‚‛]/g, '$&$&')}'`;
+    }
+
+    // Aspas duplas para um argumento de linha de comando (regras do CommandLineToArgvW)
+    function cmdArgQuote(value) {
+        const s = String(value);
+        if (s.includes('"') || /[\r\n\0]/.test(s)) throw new Error('Argumento inválido para linha de comando.');
+        return `"${s.replace(/(\\+)$/, '$1$1')}"`;
+    }
+
+    function encodePs(script) {
+        return Buffer.from(script, 'utf16le').toString('base64');
+    }
+
+    // Caminho absoluto do powershell.exe (nunca resolvido pelo PATH/pasta atual).
+    // Função (hoisted) para poder ser usada antes da declaração de POWERSHELL_EXE.
+    function getPowerShellExe() {
+        const root = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
+        return path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    }
+
+    // =========================================================
+    // Pasta de status PROTEGIDA dos processos elevados (contrato com core/PastaStatusElevada.ps1):
+    // o renderer sorteia só o NOME "checkup-<32 hex>"; o processo elevado cria
+    // %SystemRoot%\\Temp\\<nome> (SYSTEM/Administradores: controle total; SID do usuário: leitura),
+    // grava lá e apaga ~2-3 s depois de terminar. Exit 41 = pasta recusada (nada executado).
+    // =========================================================
+    const ELEVATED_STATUS_DIR_RE = /^checkup-[0-9a-f]{32}$/;
+    const USER_SID_RE = /^S-1-\d+(-\d+){1,14}$/;
+
+    function newElevatedStatusDirName() {
+        return `checkup-${require('crypto').randomBytes(16).toString('hex')}`;
+    }
+
+    function getElevatedStatusDirPath(dirName) {
+        if (!ELEVATED_STATUS_DIR_RE.test(String(dirName))) throw new Error('Nome da pasta de status inválido.');
+        return path.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'Temp', dirName);
+    }
+
+    // SID do usuário do renderer (não elevado): único leitor da pasta protegida. '' = falhou (tenta de novo depois).
+    let userSidPromise = null;
+    function getCurrentUserSid() {
+        if (!userSidPromise) {
+            userSidPromise = new Promise((resolve) => {
+                execFile(getPowerShellExe(), ['-NoProfile', '-NonInteractive', '-Command', '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value'],
+                    { windowsHide: true, timeout: 15000 }, (err, stdout) => {
+                        const sid = String(stdout || '').trim();
+                        resolve(!err && USER_SID_RE.test(sid) ? sid : '');
+                    });
+            }).then((sid) => {
+                if (!sid) userSidPromise = null;
+                return sid;
+            });
+        }
+        return userSidPromise;
+    }
+
+    // Diretório temporário exclusivo (nome imprevisível) para status e arquivos auxiliares
+    // (só processos NÃO elevados gravam aqui)
+    function createCheckupTempDir() {
+        return fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-'));
+    }
+
+    function removeCheckupTempDir(dir) {
+        if (!dir) return;
+        try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
+    }
+
+    function readJsonStatusFile(filePath) {
+        try {
+            if (!filePath || !fs.existsSync(filePath)) return null;
+            const raw = fs.readFileSync(filePath, 'utf8').replace(/^﻿/, '').trim();
+            return raw ? JSON.parse(raw) : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function isPidAlive(pidNum) {
+        const n = Number(pidNum);
+        if (!Number.isInteger(n) || n <= 0) return null;
+        try {
+            process.kill(n, 0);
+            return true;
+        } catch (e) {
+            // EPERM = existe, mas é elevado/de outro usuário
+            return e && e.code === 'EPERM';
+        }
+    }
+
+    function resolveCoreScriptPath(fileName) {
+        const candidates = [
+            path.join(projectRoot, 'core', fileName),
+            path.join(__dirname, '..', 'core', fileName),
+            path.join(path.dirname(process.execPath), 'resources', 'core', fileName)
+        ];
+        return candidates.find(c => { try { return fs.existsSync(c); } catch (_) { return false; } }) || candidates[0];
+    }
+
+    // Linha de comando do powershell.exe elevado rodando um script .ps1 existente
+    function buildElevatedFileArgLine(scriptPath, extraArgs = []) {
+        return ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', cmdArgQuote(scriptPath)]
+            .concat(extraArgs)
+            .join(' ');
+    }
+
+    // Linha de comando do powershell.exe elevado rodando um script inline (-EncodedCommand).
+    // Nunca grava o script em disco: se não couber na linha de comando, falha (o elevado
+    // não pode rodar .ps1 de pasta gravável pelo usuário).
+    function buildElevatedScriptArgLine(script) {
+        const encodedArgLine = `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ${encodePs(script)}`;
+        if (encodePs(buildElevatedLauncher(encodedArgLine)).length <= MAX_ELEVATED_CMDLINE) {
+            return encodedArgLine;
+        }
+        throw new Error('Script elevado grande demais para a linha de comando.');
+    }
+
+    // Launcher não elevado: pede UAC, espera o processo elevado e repassa o exit code.
+    // Exit 1223 = UAC cancelado; 1 = falha ao iniciar.
+    function buildElevatedLauncher(argLine) {
+        return [
+            "$ErrorActionPreference = 'Stop'",
+            'try {',
+            // Caminho absoluto: o processo elevado nunca resolve powershell.exe pelo PATH/pasta atual
+            "    $psExe = Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'",
+            `    $p = Start-Process -FilePath $psExe -ArgumentList ${psSingleQuote(argLine)} -Verb RunAs -WindowStyle Hidden -Wait -PassThru`,
+            '    if ($null -eq $p) { exit 1 }',
+            '    exit $p.ExitCode',
+            '} catch {',
+            '    $e = $_.Exception',
+            '    $native = if ($e.InnerException -and $e.InnerException.NativeErrorCode) { $e.InnerException.NativeErrorCode } elseif ($e.NativeErrorCode) { $e.NativeErrorCode } else { 0 }',
+            '    if ($native -eq 1223) { exit 1223 }',
+            '    exit 1',
+            '}'
+        ].join('\n');
+    }
+
+    // Executa argLine elevado. Resolve { code, timedOut, error } (nunca rejeita).
+    function runElevated(argLine, { timeout = 0 } = {}) {
+        return new Promise((resolve) => {
+            let encoded;
+            try {
+                encoded = encodePs(buildElevatedLauncher(argLine));
+            } catch (err) {
+                return resolve({ code: 1, timedOut: false, error: err });
+            }
+            execFile(getPowerShellExe(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded], {
+                timeout,
+                windowsHide: true,
+                maxBuffer: 1024 * 1024 * 5
+            }, (error) => {
+                if (!error) return resolve({ code: 0, timedOut: false, error: null });
+                const timedOut = !!error.killed && error.code == null;
+                const code = typeof error.code === 'number' ? error.code : null;
+                resolve({ code, timedOut, error });
+            });
+        });
+    }
+
+    // Timeouts por rotina (minutos); demais: 5 min
+    const ROUTINE_TIMEOUT_MINUTES = {
+        sfc: 60, dism: 60, winsxs: 60,
+        winget: 30, wupdate: 30, driveraudit: 30
+    };
+
+    // ---------------------------------------------------------
+    // Mapa de elevação por rotina (conferido em core/ExecutarRotina.ps1 e RotinasLimpeza.ps1).
+    // Regra: processo elevado nunca limpa dentro do perfil do usuário; só eleva quem precisa de admin.
+    // ---------------------------------------------------------
+    //  sfc/dism/winsxs/trim/wupdate/shield: o core exige admin (exit 5 sem elevação)
+    //  dns: netsh winsock/int ip reset só roda como admin
+    //  profile: Set-Service + powercfg em serviços do sistema; restore: Checkpoint-Computer/HKLM/VSS
+    //  restorereg: o core exige admin (backups em %ProgramData%, acesso só de Administradores)
+    const ELEVATED_ROUTINES = new Set(['sfc', 'dism', 'winsxs', 'wupdate', 'trim', 'dns', 'profile', 'restore', 'restorereg', 'shield']);
+    // Só rodam sem elevação (o core devolve exit 6 + requiresNoAdmin se chamadas elevadas):
+    // tocam o perfil, a Lixeira do próprio usuário ou gravam o relatório no perfil (battery)
+    const PROFILE_ROUTINES = new Set(['browserclean', 'explorerclean', 'thumbclean', 'cloudclean', 'duplicates', 'recyclebin', 'battery']);
+    // Demais sem elevação (só leitura ou processos do próprio usuário): driveraudit,
+    // winget (instala por usuário; instaladores de máquina pedem o próprio UAC), processfreeze,
+    // regclean (scan) e restore -Modo abrir (o rstrui.exe pede o próprio UAC)
+
+    function routineNeedsElevation(routineKey, modo) {
+        if (routineKey === 'regclean') return modo === 'apply';
+        if (routineKey === 'temp') return modo === 'system';
+        if (routineKey === 'restore' && (modo === 'abrir' || modo === 'interface')) return false;
+        return ELEVATED_ROUTINES.has(routineKey);
+    }
+
+    // ---------------------------------------------------------
+    // App inteiro elevado (ex.: "Reiniciar como Administrador"): o token não é de-elevado;
+    // as rotinas de perfil ficam desabilitadas e as fases de perfil são puladas com aviso.
+    // ---------------------------------------------------------
+    const ELEVATED_APP_PROFILE_HINT = 'Abra o CheckUP sem administrador para esta limpeza.';
+    let appElevatedPromise = null;
+
+    function isAppElevated() {
+        if (!appElevatedPromise) {
+            appElevatedPromise = new Promise((resolve) => {
+                const check = '([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)';
+                execFile(POWERSHELL_EXE, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', check], { windowsHide: true, timeout: 15000 }, (err, stdout) => {
+                    resolve(!err && /^\s*True\s*$/i.test(String(stdout || '')));
+                });
+            });
+        }
+        return appElevatedPromise;
+    }
+
+    function isProfileRoutine(routineKey, modo) {
+        return PROFILE_ROUTINES.has(routineKey) || (routineKey === 'temp' && modo === 'user');
+    }
+
+    function getRoutineTimeoutMs(routineKey) {
+        return (ROUTINE_TIMEOUT_MINUTES[routineKey] || 5) * 60 * 1000;
+    }
+
+    const TERMINAL_ROUTINE_STATUS = new Set(['done', 'warning', 'error']);
+
+    /**
+     * Executa core/ExecutarRotina.ps1 elevado e devolve o resultado final.
+     * Resolve { outcome, status, exitCode } onde outcome ∈
+     * done | warning | error | admin | uac-cancel | stalled | launch-fail.
+     * hooks: onProgress(status), onStillRunning(status)
+     */
+    // itemsPayload (opcional): itens aprovados na prévia do regclean; ver prepareRoutineLaunch
+    // (elevado: -ItemsB64/-ItemsSha256 ou -ItemsFile + -ItemsSha256).
+    function runRoutineElevated(routineKey, options = {}) {
+        return runRoutineProcess(routineKey, { ...options, elevate: true });
+    }
+
+    // Mesmo contrato, sem UAC: mesmo powershell.exe via execFile + -File ExecutarRotina.ps1
+    function runRoutineUnelevated(routineKey, options = {}) {
+        return runRoutineProcess(routineKey, { ...options, elevate: false });
+    }
+
+    const SYSTEM_ROOT_DIR = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
+    const POWERSHELL_EXE = path.join(SYSTEM_ROOT_DIR, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const SCHTASKS_EXE = path.join(SYSTEM_ROOT_DIR, 'System32', 'schtasks.exe');
+
+    // Executa o .ps1 com o token atual (sem -Verb RunAs). Resolve { code, timedOut, error }.
+    function runUnelevatedFile(scriptPath, extraArgs, { timeout = 0 } = {}) {
+        return new Promise((resolve) => {
+            const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath].concat(extraArgs);
+            execFile(POWERSHELL_EXE, args, { timeout, windowsHide: true, maxBuffer: 1024 * 1024 * 5 }, (error) => {
+                if (!error) return resolve({ code: 0, timedOut: false, error: null });
+                const timedOut = !!error.killed && error.code == null;
+                const code = typeof error.code === 'number' ? error.code : null;
+                resolve({ code, timedOut, error });
+            });
+        });
+    }
+
+    /**
+     * Monta a chamada do ExecutarRotina.ps1. Contrato de status:
+     *  - NÃO elevada: status em <mkdtemp do usuário>\status_<rotina>.json (-StatusFile);
+     *    itens do regclean em <mkdtemp>\approved_items.json (-ItemsFile).
+     *  - ELEVADA: só -StatusDirName checkup-<32 hex> + -StatusReaderSid <SID>; o elevado cria
+     *    %SystemRoot%\Temp\<nome> (ACL protegida) e grava status_<rotina>.json lá; o renderer só lê.
+     *    Itens do regclean: -ItemsB64 (JSON compacto em Base64) + -ItemsSha256 quando cabem na linha
+     *    de comando; senão -ItemsFile (mkdtemp do usuário) + -ItemsSha256 obrigatório (o elevado lê
+     *    o arquivo uma vez e confere o hash antes de usar).
+     * Resolve { statusFile, tempDir, argLine, rawArgs, scriptPath, safeKey } ou null.
+     */
+    async function prepareRoutineLaunch(routineKey, { modo, itemsPayload, elevate }) {
+        const safeKey = String(routineKey || '').replace(/[^a-zA-Z0-9_-]/g, '');
+        const safeModo = modo && /^[a-zA-Z0-9_-]{1,32}$/.test(String(modo)) ? String(modo) : '';
+        const scriptPath = resolveCoreScriptPath('ExecutarRotina.ps1');
+        if (!safeKey || !fs.existsSync(scriptPath)) return null;
+        const hasItems = itemsPayload !== undefined && itemsPayload !== null;
+        const modoArgs = safeModo ? ['-Modo', safeModo] : [];
+
+        if (!elevate) {
+            let tempDir;
+            try {
+                tempDir = createCheckupTempDir();
+                const statusFile = path.join(tempDir, `status_${safeKey}.json`);
+                // rawArgs vai em array pelo execFile (sem elevação, sem cmd.exe)
+                const rawArgs = ['-Rotina', safeKey, '-StatusFile', statusFile].concat(modoArgs);
+                if (hasItems) {
+                    const itemsFile = path.join(tempDir, 'approved_items.json');
+                    // 'wx': falha se o arquivo já existir (diretório mkdtemp recém-criado)
+                    fs.writeFileSync(itemsFile, JSON.stringify(itemsPayload), { encoding: 'utf8', flag: 'wx' });
+                    rawArgs.push('-ItemsFile', itemsFile);
+                }
+                return { statusFile, tempDir, argLine: null, rawArgs, scriptPath, safeKey };
+            } catch (_) {
+                removeCheckupTempDir(tempDir);
+                return null;
+            }
+        }
+
+        const sid = await getCurrentUserSid();
+        if (!sid) return null;
+        let tempDir = null;
+        try {
+            const statusDirName = newElevatedStatusDirName();
+            const statusFile = path.join(getElevatedStatusDirPath(statusDirName), `status_${safeKey}.json`);
+            const base = ['-Rotina', safeKey, '-StatusDirName', statusDirName, '-StatusReaderSid', sid].concat(modoArgs);
+            let argLine = buildElevatedFileArgLine(scriptPath, base);
+            if (hasItems) {
+                const jsonBytes = Buffer.from(JSON.stringify(itemsPayload), 'utf8');
+                const sha = require('crypto').createHash('sha256').update(jsonBytes).digest('hex');
+                // Base64 só tem [A-Za-z0-9+/=]: vai sem aspas e nunca começa com '-'
+                const inline = buildElevatedFileArgLine(scriptPath, base.concat(['-ItemsB64', jsonBytes.toString('base64'), '-ItemsSha256', sha]));
+                if (encodePs(buildElevatedLauncher(inline)).length <= MAX_ELEVATED_CMDLINE) {
+                    argLine = inline;
+                } else {
+                    tempDir = createCheckupTempDir();
+                    const itemsFile = path.join(tempDir, 'approved_items.json');
+                    fs.writeFileSync(itemsFile, jsonBytes, { flag: 'wx' });
+                    argLine = buildElevatedFileArgLine(scriptPath, base.concat(['-ItemsFile', cmdArgQuote(itemsFile), '-ItemsSha256', sha]));
+                }
+            }
+            return { statusFile, tempDir, argLine, rawArgs: null, scriptPath, safeKey };
+        } catch (_) {
+            removeCheckupTempDir(tempDir);
+            return null;
+        }
+    }
+
+    function runRoutineProcess(routineKey, { modo, timeout, onProgress, onStillRunning, itemsPayload, elevate = true } = {}) {
+        return prepareRoutineLaunch(routineKey, { modo, itemsPayload, elevate }).catch(() => null).then((prep) => new Promise((resolve) => {
+            if (!prep) {
+                return resolve({ outcome: 'launch-fail', status: null, exitCode: null, elevated: elevate });
+            }
+            const { statusFile, tempDir, argLine, rawArgs, scriptPath, safeKey } = prep;
+
+            const timeoutMs = Number(timeout) > 0 ? Number(timeout) : getRoutineTimeoutMs(safeKey);
+            let lastRaw = '';
+            // Último status lido: a pasta protegida some ~2 s depois do fim do processo elevado
+            // (e leituras no meio de uma gravação falham); o polling segue com o último válido.
+            let lastStatus = null;
+            const poll = () => {
+                const st = readJsonStatusFile(statusFile) || lastStatus;
+                if (st) {
+                    lastStatus = st;
+                    const raw = JSON.stringify(st);
+                    if (raw !== lastRaw) {
+                        lastRaw = raw;
+                        if (typeof onProgress === 'function') {
+                            try { onProgress(st); } catch (_) {}
+                        }
+                    }
+                }
+                return st;
+            };
+            const watcher = setInterval(poll, 500);
+
+            const finish = (result) => {
+                clearInterval(watcher);
+                removeCheckupTempDir(tempDir);
+                resolve({ ...result, elevated: elevate });
+            };
+
+            const classify = (st, exitCode) => {
+                // Exit 6 / requiresNoAdmin: rotina de perfil recusada porque o processo está elevado
+                if (exitCode === 6 || (st && (st.requiresNoAdmin === true || Number(st.exitCode) === 6))) return 'no-admin';
+                const requiresAdmin = exitCode === 5 || (st && (st.requiresAdmin === true || Number(st.exitCode) === 5));
+                if (st && TERMINAL_ROUTINE_STATUS.has(st.status)) {
+                    if (st.status === 'error' && requiresAdmin) return 'admin';
+                    return st.status;
+                }
+                if (requiresAdmin) return 'admin';
+                // 1223 só vem do launcher do UAC; sem elevação não há prompt para cancelar
+                if (elevate && exitCode === 1223 && !st) return 'uac-cancel';
+                return st ? 'error' : 'launch-fail';
+            };
+
+            const launch = elevate
+                ? runElevated(argLine, { timeout: timeoutMs })
+                : runUnelevatedFile(scriptPath, rawArgs, { timeout: timeoutMs });
+            launch.then(({ code, timedOut }) => {
+                const st = poll();
+                if (!timedOut) {
+                    return finish({ outcome: classify(st, code), status: st, exitCode: code });
+                }
+
+                // Timeout do launcher: o processo elevado pode seguir rodando (SFC/DISM longos)
+                if (!st || st.status !== 'running') {
+                    return finish({ outcome: st ? classify(st, null) : 'stalled', status: st, exitCode: null });
+                }
+                if (typeof onStillRunning === 'function') {
+                    try { onStillRunning(st); } catch (_) {}
+                }
+
+                // Continua lendo o status até virar terminal, o processo sumir ou estourar o teto (3x)
+                const hardDeadline = Date.now() + timeoutMs * 3;
+                const follow = setInterval(() => {
+                    const cur = poll();
+                    if (cur && TERMINAL_ROUTINE_STATUS.has(cur.status)) {
+                        clearInterval(follow);
+                        return finish({ outcome: classify(cur, null), status: cur, exitCode: cur.exitCode ?? null });
+                    }
+                    const alive = cur && cur.pid ? isPidAlive(cur.pid) : null;
+                    if (alive === false || Date.now() > hardDeadline) {
+                        clearInterval(follow);
+                        finish({ outcome: 'stalled', status: cur, exitCode: null });
+                    }
+                }, 2000);
+            });
+        }));
     }
 
     // --- 1. GESTOR DE INICIALIZAÇÃO (SMART STARTUP COM TOGGLE NATIVO) ---
@@ -1279,10 +1884,15 @@ window.addEventListener('DOMContentLoaded', () => {
             $hkcuRun = Get-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run' -ErrorAction SilentlyContinue
             $hklmRun = Get-ItemProperty -Path 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run' -ErrorAction SilentlyContinue
             $hkcuFolder = Get-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\StartupFolder' -ErrorAction SilentlyContinue
+            $hklmFolder = Get-ItemProperty -Path 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\StartupFolder' -ErrorAction SilentlyContinue
 
             Get-CimInstance Win32_StartupCommand | Where-Object { $_.User -like "*$($env:USERNAME)*" -or $_.User -like "*Public*" -or $_.Location -like "*HKLM*" } | ForEach-Object {
                 $name = $_.Name
-                $bytes = if ($hkcuRun -and $hkcuRun.$name) { $hkcuRun.$name }
+                $loc = $_.Location
+                $bytes = if ($loc -like "*HKLM*" -and $hklmRun -and $hklmRun.$name) { $hklmRun.$name }
+                         elseif ($loc -like "*Common Startup*" -and $hklmFolder -and $hklmFolder.$name) { $hklmFolder.$name }
+                         elseif ($loc -like "*Startup*" -and $hkcuFolder -and $hkcuFolder.$name) { $hkcuFolder.$name }
+                         elseif ($hkcuRun -and $hkcuRun.$name) { $hkcuRun.$name }
                          elseif ($hklmRun -and $hklmRun.$name) { $hklmRun.$name }
                          elseif ($hkcuFolder -and $hkcuFolder.$name) { $hkcuFolder.$name }
                          else { $null }
@@ -1291,7 +1901,7 @@ window.addEventListener('DOMContentLoaded', () => {
                 [PSCustomObject]@{
                     Name = $name
                     Command = $_.Command
-                    Location = $_.Location
+                    Location = $loc
                     Enabled = $isEnabled
                 }
             } | Sort-Object Name -Unique | ConvertTo-Json -Compress
@@ -1328,7 +1938,7 @@ window.addEventListener('DOMContentLoaded', () => {
                         <td style="text-align: center; vertical-align: middle;">
                             <div style="display: inline-flex; align-items: center; justify-content: center; gap: 8px;">
                                 <label class="copper-switch" title="Alternar inicialização no boot">
-                                    <input type="checkbox" class="startup-toggle" data-name="${escapeHtml(item.Name)}" ${isChecked}>
+                                    <input type="checkbox" class="startup-toggle" data-name="${escapeHtml(item.Name)}" data-location="${escapeHtml(item.Location || '')}" ${isChecked}>
                                     <span class="slider"></span>
                                 </label>
                                 <span class="startup-status-label" style="font-size: 11px; font-weight: 500; color: ${statusColor}; min-width: 58px; text-align: left;">${statusText}</span>
@@ -1341,7 +1951,7 @@ window.addEventListener('DOMContentLoaded', () => {
                     if (toggleInput) {
                         toggleInput.addEventListener('change', () => {
                             const newEnabled = toggleInput.checked;
-                            toggleStartupItem(item.Name, newEnabled, toggleInput, statusLabel);
+                            toggleStartupItem(item.Name, newEnabled, toggleInput, statusLabel, item.Location);
                         });
                     }
 
@@ -1353,7 +1963,7 @@ window.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function toggleStartupItem(name, targetEnabled, inputEl, labelEl) {
+    function toggleStartupItem(name, targetEnabled, inputEl, labelEl, location = '') {
         if (!name) return;
         if (inputEl) inputEl.disabled = true;
         if (labelEl) {
@@ -1363,24 +1973,45 @@ window.addEventListener('DOMContentLoaded', () => {
 
         const actionText = targetEnabled ? 'ativar' : 'desativar';
         const targetByte = targetEnabled ? '0x02' : '0x03';
+        const locStr = String(location || '');
 
-        const psToggleScript = `
-            $name = '${name.replace(/'/g, "''")}';
-            $keyPath = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
+        let keyPath = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
+        let needsElevation = false;
+
+        if (/HKLM/i.test(locStr)) {
+            keyPath = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
+            needsElevation = true;
+        } else if (/Common Startup/i.test(locStr)) {
+            keyPath = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\StartupFolder';
+            needsElevation = true;
+        } else if (/Startup/i.test(locStr) && !/Run/i.test(locStr)) {
+            keyPath = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\StartupFolder';
+        }
+
+        const innerScript = `
+            $ErrorActionPreference = 'Stop'
+            $name = ${psSingleQuote(name)}
+            $keyPath = ${psSingleQuote(keyPath)}
             if (-not (Test-Path $keyPath)) {
                 New-Item -Path $keyPath -Force | Out-Null
             }
-            $current = (Get-ItemProperty -Path $keyPath -Name $name -ErrorAction SilentlyContinue).$name
+            $propName = $name
+            if ($keyPath -like '*StartupFolder*') {
+                $existingProps = (Get-ItemProperty -Path $keyPath -ErrorAction SilentlyContinue).PSObject.Properties
+                $matchProp = $existingProps | Where-Object { $_.Name -eq $name -or $_.Name -eq "$name.lnk" -or $_.Name -like ([System.Management.Automation.WildcardPattern]::Escape($name) + '*') } | Select-Object -First 1
+                if ($matchProp) { $propName = $matchProp.Name }
+            }
+            $current = (Get-ItemProperty -Path $keyPath -Name $propName -ErrorAction SilentlyContinue).$propName
             if ($current -and $current.Length -ge 12) {
                 $bytes = [byte[]]$current
                 $bytes[0] = ${targetByte}
             } else {
                 $bytes = [byte[]](${targetByte}, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
             }
-            Set-ItemProperty -Path $keyPath -Name $name -Value $bytes -Type Binary -Force
+            Set-ItemProperty -Path $keyPath -Name $propName -Value $bytes -Type Binary -Force -ErrorAction Stop
         `;
 
-        runPowerShellEncoded(psToggleScript, (err) => {
+        const onToggleDone = (err) => {
             if (inputEl) inputEl.disabled = false;
             if (err) {
                 if (inputEl) inputEl.checked = !targetEnabled;
@@ -1396,7 +2027,21 @@ window.addEventListener('DOMContentLoaded', () => {
                 }
                 setStatus('success', 'Inicialização Atualizada', `"${name}" está agora ${targetEnabled ? 'ativo' : 'desativado'} no boot.`);
             }
-        });
+        };
+
+        if (needsElevation) {
+            // HKLM: mesmo launcher elevado das rotinas (powershell.exe por caminho absoluto, exit code repassado)
+            let toggleArgLine;
+            try {
+                toggleArgLine = buildElevatedScriptArgLine(innerScript);
+            } catch (errArg) {
+                onToggleDone(errArg);
+                return;
+            }
+            runElevated(toggleArgLine).then(({ code }) => onToggleDone(code === 0 ? null : new Error(`exit ${code}`)));
+        } else {
+            runPowerShellEncoded(innerScript, (err) => onToggleDone(err));
+        }
     }
 
     if (btnRefreshStartup) btnRefreshStartup.addEventListener('click', loadStartupPrograms);
@@ -1475,33 +2120,51 @@ window.addEventListener('DOMContentLoaded', () => {
         btnOptimizeSSD.addEventListener('click', () => {
             setAppLockState(true, 'Otimizando Armazenamento...');
             setStatus('action', 'Otimização de Disco', 'Verificando tipo de mídia e executando TRIM/Defrag no Drive C:...');
-            
-            const psScript = `
-                $disk = Get-PhysicalDisk | Select-Object -First 1
-                $media = if ($disk -and $disk.MediaType) { $disk.MediaType } else { 'SSD' }
-                if ($media -like '*SSD*') {
-                    Optimize-Volume -DriveLetter C -ReTrim -ErrorAction SilentlyContinue | Out-Null
-                    [PSCustomObject]@{ Status = 'OK'; Type = 'SSD'; Action = 'TRIM' } | ConvertTo-Json -Compress
-                } else {
-                    Optimize-Volume -DriveLetter C -Defrag -ErrorAction SilentlyContinue | Out-Null
-                    [PSCustomObject]@{ Status = 'OK'; Type = 'HDD'; Action = 'Defrag' } | ConvertTo-Json -Compress
+
+            // O processo elevado não grava arquivo nenhum: o resultado volta só pelo exit code
+            // (repassado pelo launcher): 10 = SSD/TRIM, 11 = HDD/Defrag, 1 = falha, 1223 = UAC recusado.
+            const innerTrimScript = `
+                $ErrorActionPreference = 'Stop'
+                try {
+                    $disk = Get-PhysicalDisk | Select-Object -First 1 -ErrorAction SilentlyContinue
+                    $media = if ($disk -and $disk.MediaType) { [string]$disk.MediaType } else { 'SSD' }
+                    if ($media -like '*SSD*' -or $media -like '*NVMe*') {
+                        Optimize-Volume -DriveLetter C -ReTrim -ErrorAction Stop | Out-Null
+                        exit 10
+                    } else {
+                        Optimize-Volume -DriveLetter C -Defrag -ErrorAction Stop | Out-Null
+                        exit 11
+                    }
+                } catch {
+                    exit 1
                 }
             `;
 
-            runPowerShellEncoded(psScript, (err, stdout) => {
+            let trimArgLine;
+            try {
+                trimArgLine = buildElevatedScriptArgLine(innerTrimScript);
+            } catch (_) {
                 setAppLockState(false);
-                if (err) {
-                    setStatus('error', 'Erro na Otimização', 'Não foi possível otimizar o disco. Requer elevação de administrador.');
+                setStatus('error', 'Falha na Otimização', 'Não foi possível preparar o comando elevado.');
+                return;
+            }
+
+            runElevated(trimArgLine).then(({ code }) => {
+                setAppLockState(false);
+                const res = code === 10 ? { Status: 'OK', Type: 'SSD', Action: 'TRIM' }
+                    : (code === 11 ? { Status: 'OK', Type: 'HDD', Action: 'Defrag' } : null);
+                const err = res ? null : new Error(`exit ${code}`);
+
+                if (err || !res || res.Status !== 'OK') {
+                    setStatus('error', 'Erro na Otimização', 'Não foi possível otimizar o disco. Permissão de Administrador recusada ou falha no volume.');
+                    showToast('error', 'Otimização de Disco', 'Operação cancelada ou sem privilégios de Administrador.');
                 } else {
-                    try {
-                        const res = JSON.parse(stdout.trim());
-                        if (res.Action === 'TRIM') {
-                            setStatus('success', 'SSD Otimizado', 'Comando TRIM executado com êxito no drive C:.');
-                        } else {
-                            setStatus('success', 'Disco Otimizado', 'Desfragmentação/Consolidação de blocos executada no drive C:.');
-                        }
-                    } catch (_) {
-                        setStatus('success', 'Armazenamento Otimizado', 'Comando de otimização de volume concluído.');
+                    if (res.Action === 'TRIM') {
+                        setStatus('success', 'SSD Otimizado', 'Comando TRIM executado com êxito no drive C:.');
+                        showToast('success', 'SSD Otimizado', 'Comando ReTrim executado com sucesso no drive C:!');
+                    } else {
+                        setStatus('success', 'Disco Otimizado', 'Desfragmentação/Consolidação de blocos executada no drive C:.');
+                        showToast('success', 'Disco Otimizado', 'Desfragmentação concluída com sucesso no drive C:!');
                     }
                     updateDiskSmartStatus();
                 }
@@ -1511,10 +2174,16 @@ window.addEventListener('DOMContentLoaded', () => {
 
     if (btnTriggerReparo) {
         btnTriggerReparo.addEventListener('click', () => {
-            document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.nav-tab').forEach(t => {
+                t.classList.remove('active');
+                t.setAttribute('aria-selected', 'false');
+            });
             document.querySelectorAll('.page-view').forEach(p => p.style.display = 'none');
             const targetTab = document.querySelector('.nav-tab[data-target="dashboardPage"]');
-            if (targetTab) targetTab.classList.add('active');
+            if (targetTab) {
+                targetTab.classList.add('active');
+                targetTab.setAttribute('aria-selected', 'true');
+            }
             const dashPage = document.getElementById('dashboardPage');
             if (dashPage) dashPage.style.display = 'grid';
             
@@ -1533,8 +2202,8 @@ window.addEventListener('DOMContentLoaded', () => {
         if (txtTotal) txtTotal.innerText = 'Calculando...';
 
         const psScript = `
-            $userTemp = (Get-ChildItem -Path $env:TEMP -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum / 1MB
-            $sysTemp = (Get-ChildItem -Path 'C:\\Windows\\Temp' -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum / 1MB
+            $userTemp = (Get-ChildItem -Path "$env:TEMP\\*" -Exclude "*checkup*" -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notlike "*checkup*" } | Measure-Object -Property Length -Sum).Sum / 1MB
+            $sysTemp = (Get-ChildItem -Path 'C:\\Windows\\Temp\\*' -Exclude "*checkup*" -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum / 1MB
 
             $browserPaths = @(
                 "$env:LOCALAPPDATA\\Google\\Chrome\\User Data\\Default\\Cache\\Cache_Data",
@@ -1598,9 +2267,13 @@ window.addEventListener('DOMContentLoaded', () => {
 
                     const el = document.getElementById('deepCleanChart');
                     if (el) {
+                        if (deepCleanChartInstance) {
+                            try { deepCleanChartInstance.destroy(); } catch (_) {}
+                            deepCleanChartInstance = null;
+                        }
                         el.innerHTML = '';
                         const series = totalMB > 0 ? [Math.max(userMB, 0.1), Math.max(sysMB, 0.1)] : [0.1, 0.1];
-                        const chart = new ApexCharts(el, {
+                        deepCleanChartInstance = new ApexCharts(el, {
                             series: series,
                             labels: ['Apps & Web', 'Windows Temp'],
                             chart: { 
@@ -1626,7 +2299,7 @@ window.addEventListener('DOMContentLoaded', () => {
                                 y: { formatter: (val) => val.toFixed(1) + ' MB' }
                             }
                         });
-                        chart.render();
+                        deepCleanChartInstance.render();
                     }
                 } catch(e) {
                     if (txtTotal) txtTotal.innerText = '0 MB';
@@ -1638,31 +2311,96 @@ window.addEventListener('DOMContentLoaded', () => {
     }
 
     if (btnDeepClean) {
-        btnDeepClean.addEventListener('click', () => {
+        btnDeepClean.addEventListener('click', async () => {
+            if (isAppPaused) return;
+            const confirmed = await showDialog({
+                title: 'Limpeza Profunda',
+                icon: '⚠️',
+                message: 'Serão apagados os arquivos de %TEMP% e C:\\Windows\\Temp (arquivos do CheckUP são preservados), os caches de páginas e de código do Chrome, Edge e Brave, e o cache DNS será limpo.\n\nA exclusão é definitiva: os arquivos não vão para a Lixeira. Cookies, senhas e histórico dos navegadores não são apagados.',
+                confirmText: 'Limpar agora',
+                initialFocus: 'cancel',
+                returnFocus: btnDeepClean
+            });
+            if (!confirmed) return;
             setAppLockState(true, 'Limpando Arquivos...');
             setStatus('action', 'Limpeza Profunda', 'Eliminando temporários, caches web e liberando DNS...');
 
+            // Reutiliza os helpers do core (Clear-CheckupDirectorySafe / Remove-CheckupFsEntrySafe):
+            // nunca entra em junctions/symlinks (Remove-Item -Recurse do PS 5.1 segue o destino).
+            // Não esvazia a Lixeira.
+            // Fase 1 (SEM elevação): só o perfil -> %TEMP% e caches dos navegadores; flushdns não exige admin.
+            // Fase 2 (elevada): ExecutarRotina.ps1 -Rotina temp -Modo system (%SystemRoot%\Temp).
+            const libPath = resolveCoreScriptPath('RotinasLimpeza.ps1');
             const psCleanScript = `
-                Remove-Item -Path "$env:TEMP\\*" -Recurse -Force -ErrorAction SilentlyContinue
-                Remove-Item -Path "C:\\Windows\\Temp\\*" -Recurse -Force -ErrorAction SilentlyContinue
+                $lib = ${psSingleQuote(libPath)}
+                if (-not (Test-Path -LiteralPath $lib -PathType Leaf)) {
+                    [Console]::Out.WriteLine('{"ok":false,"msg":"RotinasLimpeza.ps1 ausente no core."}')
+                    exit 3
+                }
+                . $lib
+                $stats = New-CheckupCleanStats
+                Clear-CheckupDirectorySafe -LiteralPath $env:TEMP -Stats $stats -ExcludeNameLike @('*checkup*')
                 ipconfig /flushdns | Out-Null
 
                 $browserCaches = @(
-                    "$env:LOCALAPPDATA\\Google\\Chrome\\User Data\\Default\\Cache\\*",
-                    "$env:LOCALAPPDATA\\Google\\Chrome\\User Data\\Default\\Code Cache\\*",
-                    "$env:LOCALAPPDATA\\Microsoft\\Edge\\User Data\\Default\\Cache\\*",
-                    "$env:LOCALAPPDATA\\Microsoft\\Edge\\User Data\\Default\\Code Cache\\*",
-                    "$env:LOCALAPPDATA\\BraveSoftware\\Brave-Browser\\User Data\\Default\\Cache\\*"
+                    "$env:LOCALAPPDATA\\Google\\Chrome\\User Data\\Default\\Cache",
+                    "$env:LOCALAPPDATA\\Google\\Chrome\\User Data\\Default\\Code Cache",
+                    "$env:LOCALAPPDATA\\Microsoft\\Edge\\User Data\\Default\\Cache",
+                    "$env:LOCALAPPDATA\\Microsoft\\Edge\\User Data\\Default\\Code Cache",
+                    "$env:LOCALAPPDATA\\BraveSoftware\\Brave-Browser\\User Data\\Default\\Cache"
                 )
                 foreach ($bc in $browserCaches) {
-                    Remove-Item -Path $bc -Recurse -Force -ErrorAction SilentlyContinue
+                    Clear-CheckupDirectorySafe -LiteralPath $bc -Stats $stats
                 }
+                [Console]::Out.WriteLine(([PSCustomObject]@{
+                    ok = $true; files = $stats.Files; mb = [math]::Round($stats.Bytes / 1MB, 2); locked = $stats.Locked; links = $stats.Links
+                } | ConvertTo-Json -Compress))
             `;
 
-            runPowerShellEncoded(psCleanScript, () => {
+            const afterProfilePhase = async (err, stdout) => {
+                let res = null;
+                try {
+                    const lines = String(stdout || '').trim().split(/\r?\n/).filter(Boolean);
+                    res = lines.length ? JSON.parse(lines[lines.length - 1]) : null;
+                } catch (_) { res = null; }
+                const userOk = !!(res && res.ok === true);
+                const userSummary = userOk
+                    ? `${res.files} arquivo(s) do perfil removido(s) (~${res.mb} MB), ${res.locked} em uso ignorado(s), ${res.links} link(s) desfeito(s) sem seguir o destino. Cache DNS limpo.`
+                    : ((res && res.msg) ? res.msg : 'Falha ao limpar %TEMP% e os caches dos navegadores.');
+
+                setStatus('action', 'Limpeza Profunda', 'Perfil concluído; pedindo Administrador para limpar C:\\Windows\\Temp...');
+                let sys;
+                try {
+                    sys = await runRoutineElevated('temp', { modo: 'system' });
+                } catch (_) {
+                    sys = { outcome: 'launch-fail', status: null };
+                }
                 setAppLockState(false);
-                setStatus('success', 'Limpeza Concluída', 'Caches residuais e sockets DNS eliminados com sucesso.');
+
+                const sysOk = sys && (sys.outcome === 'done' || sys.outcome === 'warning');
+                const sysMb = sysOk && sys.status ? (Number(sys.status.metricDeltaMB) || 0) : 0;
+                const sysSummary = sysOk
+                    ? `C:\\Windows\\Temp: ~${Math.round(sysMb * 100) / 100} MB liberados.`
+                    : (sys && sys.outcome === 'uac-cancel'
+                        ? 'C:\\Windows\\Temp não foi limpo (permissão de Administrador recusada no UAC).'
+                        : `C:\\Windows\\Temp não foi limpo${sys && sys.status && sys.status.msg ? `: ${sys.status.msg}` : '.'}`);
+
+                if (!userOk && !sysOk) {
+                    setStatus('error', 'Limpeza Profunda Interrompida', `${userSummary} ${sysSummary}`);
+                } else if (userOk && sysOk) {
+                    const total = Math.round(((Number(res.mb) || 0) + sysMb) * 100) / 100;
+                    setStatus('success', 'Limpeza Concluída', `Total ~${total} MB. ${userSummary} ${sysSummary}`);
+                } else {
+                    setStatus('warning', 'Limpeza Parcial', `${userSummary} ${sysSummary}`);
+                }
                 calculateWastedSpace();
+            };
+
+            // App elevado: pula a fase do perfil com aviso (o core recusaria limpar o perfil)
+            isAppElevated().then((elevated) => {
+                if (!elevated) return runPowerShellEncoded(psCleanScript, afterProfilePhase);
+                const skipped = { ok: false, msg: `%TEMP% e caches dos navegadores pulados: o CheckUP está rodando como Administrador. ${ELEVATED_APP_PROFILE_HINT}` };
+                afterProfilePhase(null, JSON.stringify(skipped));
             });
         });
     }
@@ -1769,8 +2507,14 @@ window.addEventListener('DOMContentLoaded', () => {
         btnRestoreShield.addEventListener('click', () => {
             setAppLockState(true, 'Restaurando Defesas...');
             setStatus('action', 'Escudo de Segurança', 'Reativando defesas nativas do Windows...');
-            const psCmd = 'powershell.exe -NoProfile -Command "Start-Process powershell.exe -ArgumentList \\"-NoProfile -Command Set-MpPreference -DisableRealtimeMonitoring 0 -MAPSReporting 2\\" -Verb RunAs -WindowStyle Hidden -Wait"';
-            exec(psCmd, (err) => {
+            // Launcher elevado comum (powershell.exe por caminho absoluto, exit code repassado)
+            let shieldArgLine = null;
+            try {
+                shieldArgLine = buildElevatedScriptArgLine('Set-MpPreference -DisableRealtimeMonitoring $false -MAPSReporting 2 -ErrorAction Stop');
+            } catch (_) {}
+            const shieldRun = shieldArgLine ? runElevated(shieldArgLine) : Promise.resolve({ code: 1 });
+            shieldRun.then(({ code }) => {
+                const err = code !== 0;
                 setAppLockState(false);
                 if (err) {
                     setStatus('error', 'Erro', 'Falha ao ativar o Defender (Requer elevação).');
@@ -1785,6 +2529,34 @@ window.addEventListener('DOMContentLoaded', () => {
     setTimeout(calculateWastedSpace, 1000);
     setTimeout(updateSecurityShield, 1500);
     setTimeout(updateDiskSmartStatus, 2000);
+
+    // Copia o resultado do checkup.ps1 elevado da pasta protegida (só leitura para este usuário)
+    // para %USERPROFILE%\checkup_relatorios: dados_atuais.json e o registro novo mesclado no
+    // historico_checkup.json (últimos 50). Retorna true quando concluido.json já existe.
+    const DIAG_HISTORY_MAX = 50;
+    function importElevatedDiagnostics(statusDir) {
+        if (!statusDir) return false;
+        const done = readJsonStatusFile(path.join(statusDir, 'concluido.json'));
+        if (!done) return false;
+        const userDir = path.join(os.homedir(), 'checkup_relatorios');
+        try { fs.mkdirSync(userDir, { recursive: true }); } catch (_) {}
+
+        const data = readJsonStatusFile(path.join(statusDir, 'dados_atuais.json'));
+        if (data && typeof data === 'object' && !Array.isArray(data)) {
+            try { fs.writeFileSync(path.join(userDir, 'dados_atuais.json'), JSON.stringify(data, null, 2), 'utf8'); } catch (_) {}
+        }
+
+        const rec = readJsonStatusFile(path.join(statusDir, 'historico_registro.json'));
+        if (rec && typeof rec === 'object' && !Array.isArray(rec)) {
+            const histPath = path.join(userDir, 'historico_checkup.json');
+            const cur = readJsonStatusFile(histPath);
+            const list = Array.isArray(cur) ? cur.filter(x => x && typeof x === 'object') : (cur && typeof cur === 'object' ? [cur] : []);
+            list.push(rec);
+            while (list.length > DIAG_HISTORY_MAX) list.shift();
+            try { fs.writeFileSync(histPath, JSON.stringify(list, null, 2), 'utf8'); } catch (_) {}
+        }
+        return true;
+    }
 
     function resolveCheckupScriptPath() {
         const candidates = [
@@ -1831,35 +2603,61 @@ window.addEventListener('DOMContentLoaded', () => {
                 }
             }, 35000);
 
-            const tempBat = path.join(os.tmpdir(), 'checkup_run_diag.bat');
-            const batContent = `@echo off\nchcp 65001 > nul\npowershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${scriptPath}"\n`;
+            // Eleva o checkup.ps1 diretamente (sem .bat em %TEMP%); o launcher vai em -EncodedCommand.
+            // O elevado grava só na pasta protegida %SystemRoot%\Temp\checkup-<hex>; este processo
+            // (não elevado) copia para %USERPROFILE%\checkup_relatorios e mescla o histórico.
+            getCurrentUserSid().then((userSid) => {
+            let diagArgLine;
+            let diagDir;
             try {
-                fs.writeFileSync(tempBat, batContent, 'utf8');
+                if (!userSid) throw new Error('SID do usuário indisponível.');
+                const diagDirName = newElevatedStatusDirName();
+                diagDir = getElevatedStatusDirPath(diagDirName);
+                diagArgLine = buildElevatedFileArgLine(scriptPath, ['-StatusDirName', diagDirName, '-StatusReaderSid', userSid]);
             } catch (err) {
-                console.warn('Erro ao criar bat temporário de diagnóstico:', err);
+                clearTimeout(watchdogTimer);
+                releaseLock();
+                setStatus('error', 'Caminho Inválido', 'O comando elevado do checkup.ps1 não pôde ser montado com segurança.');
+                return;
             }
 
-            const command = fs.existsSync(tempBat)
-                ? `powershell.exe -Command "Start-Process cmd.exe -ArgumentList '/c \\"${tempBat}\\"' -Verb RunAs -WindowStyle Hidden -Wait"`
-                : `powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${scriptPath}"`;
+            // Copia assim que o elevado gravar concluido.json (a pasta some ~3 s depois)
+            let diagImported = false;
+            const tryImportDiag = () => {
+                if (!diagImported) diagImported = importElevatedDiagnostics(diagDir);
+                return diagImported;
+            };
+            const diagWatcher = setInterval(tryImportDiag, 300);
 
-            exec(command, { timeout: 32000, maxBuffer: 1024 * 1024 * 5 }, (error, stdout, stderr) => {
+            runElevated(diagArgLine, { timeout: 32000 }).then(({ code, timedOut }) => {
                 clearTimeout(watchdogTimer);
-                if (fs.existsSync(tempBat)) {
-                    try { fs.unlinkSync(tempBat); } catch (_) {}
-                }
                 releaseLock();
+                tryImportDiag();
+                if (timedOut && !diagImported) {
+                    // O elevado segue coletando: continua vigiando por mais 60 s e atualiza o painel ao copiar
+                    const lateDeadline = Date.now() + 60000;
+                    clearInterval(diagWatcher);
+                    const lateWatcher = setInterval(() => {
+                        if (tryImportDiag()) { clearInterval(lateWatcher); updateDashboardUI(); }
+                        else if (Date.now() > lateDeadline) clearInterval(lateWatcher);
+                    }, 500);
+                } else {
+                    clearInterval(diagWatcher);
+                }
 
-                if (error) {
-                    const isUacCancel = error.message && (error.message.includes('cancel') || error.message.includes('1223') || error.message.includes('recus') || error.message.includes('negad'));
-                    const errorMsg = isUacCancel
-                        ? 'Permissão de Administrador recusada no prompt UAC do Windows.'
-                        : `Diagnóstico concluído: ${error.message}`;
-                    setStatus('warning', 'Diagnóstico Concluído', errorMsg);
+                if (code === 41) {
+                    setStatus('error', 'Erro no Diagnóstico', 'Pasta de status protegida recusada em C:\\Windows\\Temp (já existia ou sem ACL confiável); nada foi coletado.');
+                } else if (code === 1223) {
+                    setStatus('warning', 'Diagnóstico Cancelado', 'Permissão de Administrador recusada no prompt UAC do Windows.');
+                } else if (timedOut) {
+                    setStatus('warning', 'Diagnóstico em Segundo Plano', 'A coleta ainda está finalizando; o painel será atualizado com as métricas já obtidas.');
+                } else if (code !== 0) {
+                    setStatus('warning', 'Diagnóstico Concluído', `Diagnóstico concluído com observações (código ${code}).`);
                 } else {
                     setStatus('success', 'Diagnóstico Concluído', 'Painel de controle atualizado com sucesso.');
                 }
                 updateDashboardUI();
+            });
             });
         });
     }
@@ -2057,140 +2855,196 @@ window.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // Script NÃO elevado da manutenção: limpa só o %TEMP% do perfil e devolve o SID do usuário
+    // (o diretório de status do processo elevado concede leitura a esse SID).
+    // skipProfile = app elevado: só devolve o SID (a limpeza do perfil é pulada com aviso)
+    function buildMaintUserPhaseScript(skipProfile = false) {
+        return `
+$sid = ''
+try { $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } catch {}
+$out = [ordered]@{ ok = $false; sid = $sid; files = 0; mb = 0; msg = '' }
+$cleanLib = ${psSingleQuote(resolveCoreScriptPath('RotinasLimpeza.ps1'))}
+try {
+    if (${skipProfile ? '$true' : '$false'}) {
+        $out.msg = ${psSingleQuote(`%TEMP% do usuário pulado: o CheckUP está rodando como Administrador. ${ELEVATED_APP_PROFILE_HINT}`)}
+    } elseif (Test-Path -LiteralPath $cleanLib -PathType Leaf) {
+        . $cleanLib
+        $st = New-CheckupCleanStats
+        Clear-CheckupDirectorySafe -LiteralPath $env:TEMP -Stats $st -ExcludeNameLike @('*checkup*')
+        $out.ok = $true
+        $out.files = $st.Files
+        $out.mb = [math]::Round($st.Bytes / 1MB, 2)
+    } else {
+        $out.msg = 'Módulo RotinasLimpeza.ps1 não encontrado; %TEMP% do usuário não foi limpo.'
+    }
+} catch {
+    $out.msg = "Falha ao limpar o %TEMP% do usuário: $($_.Exception.Message)"
+}
+[Console]::Out.WriteLine(([PSCustomObject]$out | ConvertTo-Json -Compress))
+`;
+    }
+
+    // Script ELEVADO da manutenção (só sistema: DNS, %SystemRoot%\\Temp, SFC, DISM, TRIM).
+    // O status NÃO vai para pasta do usuário: o próprio processo elevado cria
+    // %SystemRoot%\\Temp\\checkup-<aleatório> com New-CheckupElevatedStatusDir
+    // (core/PastaStatusElevada.ps1: SYSTEM + Administradores controle total; SID do usuário só
+    // leitura; dono Administradores) e apaga a pasta ao sair (Remove-CheckupElevatedStatusDir).
+    // Exit: 0 = ok; 41 = não foi possível criar/validar a pasta de status (nada foi executado).
+    function buildMaintElevatedScript(statusDirName, userSid) {
+        if (!ELEVATED_STATUS_DIR_RE.test(statusDirName)) throw new Error('Nome da pasta de status inválido.');
+        if (!USER_SID_RE.test(userSid)) throw new Error('SID do usuário inválido.');
+        return `
+$ErrorActionPreference = 'Stop'
+$statusLib = ${psSingleQuote(resolveCoreScriptPath('PastaStatusElevada.ps1'))}
+$statusDir = $null
+try {
+    if (-not [IO.File]::Exists($statusLib)) { exit 41 }
+    . $statusLib
+    $statusDir = New-CheckupElevatedStatusDir -Name ${psSingleQuote(statusDirName)} -ReaderSid ${psSingleQuote(userSid)}
+} catch { exit 41 }
+$winTemp = Get-CheckupWindowsTempDir
+$statusFile = Join-Path $statusDir 'maint_status.json'
+
+function Write-MaintStatus($step, $status, $msg, $mb = 0) {
+    try {
+        $json = [PSCustomObject]@{
+            step = $step; status = $status; msg = $msg; mb = $mb
+            time = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        } | ConvertTo-Json -Compress
+        [IO.File]::WriteAllText($statusFile, $json, (New-Object Text.UTF8Encoding($false)))
+    } catch {}
+}
+
+$ErrorActionPreference = 'Continue'
+try {
+    # 1. Rede e Cache DNS
+    Write-MaintStatus 1 "running" "Liberando cache DNS..."
+    ipconfig /flushdns | Out-Null
+    Write-MaintStatus 1 "done" "Cache de rede liberado com sucesso."
+
+    # 2. Temporários do sistema (o %TEMP% do perfil já foi limpo sem elevação)
+    Write-MaintStatus 2 "running" "Limpando C:\\Windows\\Temp..."
+    $cleanLib = ${psSingleQuote(resolveCoreScriptPath('RotinasLimpeza.ps1'))}
+    if (Test-Path -LiteralPath $cleanLib -PathType Leaf) {
+        . $cleanLib
+        $tempStats = New-CheckupCleanStats
+        # A própria pasta de status (checkup-*) fica fora pelo filtro de nome
+        Clear-CheckupDirectorySafe -LiteralPath $winTemp -Stats $tempStats -ExcludeNameLike @('*checkup*')
+        $sysMb = [math]::Round($tempStats.Bytes / 1MB, 2)
+        Write-MaintStatus 2 "done" "C:\\Windows\\Temp limpo (~$sysMb MB)." $sysMb
+    } else {
+        Write-MaintStatus 2 "done" "Módulo RotinasLimpeza.ps1 não encontrado; C:\\Windows\\Temp não foi limpo."
+    }
+
+    # 3. Integridade do Windows (SFC)
+    Write-MaintStatus 3 "running" "Executando SFC /scannow (Verificação de integridade dos arquivos)..."
+    & (Join-Path $env:SystemRoot 'System32\\sfc.exe') /scannow | Out-Null
+    Write-MaintStatus 3 "done" "Varredura do SFC concluída."
+
+    # 4. Imagem do Windows (DISM)
+    Write-MaintStatus 4 "running" "Executando DISM /RestoreHealth (Reparo da imagem do sistema)..."
+    # Sem watchdog: matar Dism/DismHost no meio do reparo pode corromper o component store
+    & (Join-Path $env:SystemRoot 'System32\\Dism.exe') /Online /Cleanup-Image /RestoreHealth /NoRestart | Out-Null
+    Write-MaintStatus 4 "done" "Reparo de imagem DISM concluído."
+
+    # 5. Otimização de Armazenamento (TRIM / Defrag)
+    Write-MaintStatus 5 "running" "Otimizando armazenamento e blocos no drive C:..."
+    try {
+        $pDisk = Get-PhysicalDisk | Select-Object -First 1 -ErrorAction SilentlyContinue
+        if ($pDisk -and $pDisk.MediaType -like '*SSD*') {
+            Optimize-Volume -DriveLetter C -ReTrim -ErrorAction SilentlyContinue | Out-Null
+        } else {
+            Optimize-Volume -DriveLetter C -Defrag -ErrorAction SilentlyContinue | Out-Null
+        }
+    } catch {
+        Optimize-Volume -DriveLetter C -ReTrim -ErrorAction SilentlyContinue | Out-Null
+    }
+    Write-MaintStatus 5 "done" "Otimização de volume finalizada com êxito."
+} finally {
+    # Dá tempo ao monitor (400 ms) de ler o último status antes de apagar a pasta
+    Remove-CheckupElevatedStatusDir -Path $statusDir -DelaySeconds 2
+}
+exit 0
+`;
+    }
+
     if (btnFullMaintenance) {
         btnFullMaintenance.addEventListener('click', () => {
             startMaintenanceUI();
             setStatus('warning', 'Manutenção em Andamento', 'Executando otimizações, SFC e DISM. Acompanhe as etapas no painel central.');
+            applyStepState(1, 'running', 'Preparando: limpando o %TEMP% do seu perfil (sem elevação)...');
 
-            const statusFile = path.join(os.tmpdir(), 'checkup_maint_status.json');
-            if (fs.existsSync(statusFile)) {
-                try { fs.unlinkSync(statusFile); } catch(_) {}
-            }
+            // Fase A (sem elevação): %TEMP% do perfil + SID do usuário (com o app elevado, só o SID)
+            isAppElevated().then((appElevated) => runPowerShellEncoded(buildMaintUserPhaseScript(appElevated), (errUser, stdoutUser) => {
+                let userRes = null;
+                try {
+                    const lines = String(stdoutUser || '').trim().split(/\r?\n/).filter(Boolean);
+                    userRes = lines.length ? JSON.parse(lines[lines.length - 1]) : null;
+                } catch (_) { userRes = null; }
+                const userSid = userRes && typeof userRes.sid === 'string' ? userRes.sid : '';
+                const userOk = !!(userRes && userRes.ok === true);
+                const userMb = userOk ? (Number(userRes.mb) || 0) : 0;
+                const userPart = userOk
+                    ? `%TEMP% do usuário: ~${userMb} MB.`
+                    : ((userRes && userRes.msg) ? userRes.msg : '%TEMP% do usuário não foi limpo.');
 
-            // Script PowerShell que atualiza o arquivo de status a cada etapa
-            const psScriptPath = path.join(os.tmpdir(), 'checkup_manutencao_manual.ps1');
-            const psScriptContent = `
-$statusFile = "$env:TEMP\\checkup_maint_status.json"
-
-function Write-MaintStatus($step, $status, $msg) {
-    try {
-        $data = [PSCustomObject]@{
-            step = $step
-            status = $status
-            msg = $msg
-            time = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-        }
-        $json = $data | ConvertTo-Json -Compress
-        [System.IO.File]::WriteAllText($statusFile, $json, [System.Text.Encoding]::UTF8)
-    } catch {}
-}
-
-# 1. Rede e Cache DNS
-Write-MaintStatus 1 "running" "Liberando cache DNS e redefinindo sockets..."
-ipconfig /flushdns | Out-Null
-Write-MaintStatus 1 "done" "Cache de rede liberado com sucesso."
-
-# 2. Arquivos Temporários
-Write-MaintStatus 2 "running" "Limpando arquivos temporários e caches de aplicativos..."
-Get-ChildItem -Path "$env:TEMP" -Exclude "*checkup*" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-Get-ChildItem -Path "C:\\Windows\\Temp" -Exclude "*checkup*" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-Write-MaintStatus 2 "done" "Arquivos temporários eliminados."
-
-# 3. Integridade do Windows (SFC)
-Write-MaintStatus 3 "running" "Executando SFC /scannow (Verificação de integridade dos arquivos)..."
-sfc /scannow | Out-Null
-Write-MaintStatus 3 "done" "Varredura do SFC concluída."
-
-# 4. Imagem do Windows (DISM)
-Write-MaintStatus 4 "running" "Executando DISM /RestoreHealth (Reparo da imagem do sistema)..."
-try {
-    $dismJob = Start-Job -ScriptBlock { DISM /Online /Cleanup-Image /RestoreHealth /NoRestart }
-    $dismFinished = Wait-Job $dismJob -Timeout 180
-    if (-not $dismFinished) {
-        Stop-Job $dismJob -ErrorAction SilentlyContinue
-        Remove-Job $dismJob -Force -ErrorAction SilentlyContinue
-        Get-Process -Name Dism, DismHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    } else {
-        Receive-Job $dismJob | Out-Null
-        Remove-Job $dismJob -Force -ErrorAction SilentlyContinue
-    }
-} catch {
-    DISM /Online /Cleanup-Image /RestoreHealth /NoRestart | Out-Null
-}
-Write-MaintStatus 4 "done" "Reparo de imagem DISM concluído."
-
-# 5. Otimização de Armazenamento (TRIM / Defrag)
-Write-MaintStatus 5 "running" "Otimizando armazenamento e blocos no drive C:..."
-try {
-    $pDisk = Get-PhysicalDisk | Select-Object -First 1 -ErrorAction SilentlyContinue
-    if ($pDisk -and $pDisk.MediaType -like '*SSD*') {
-        Optimize-Volume -DriveLetter C -ReTrim -ErrorAction SilentlyContinue | Out-Null
-    } else {
-        Optimize-Volume -DriveLetter C -Defrag -ErrorAction SilentlyContinue | Out-Null
-    }
-} catch {
-    Optimize-Volume -DriveLetter C -ReTrim -ErrorAction SilentlyContinue | Out-Null
-}
-Write-MaintStatus 5 "done" "Otimização de volume finalizada com êxito."
-
-# 6. Atualização de Softwares (Winget)
-Write-MaintStatus 6 "running" "Verificando e aplicando atualizações via Winget..."
-if (Get-Command winget -ErrorAction SilentlyContinue) {
-    winget upgrade --all --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
-    Write-MaintStatus 6 "done" "Programas verificados e atualizados via Winget."
-} else {
-    Write-MaintStatus 6 "done" "Winget não disponível nesta instalação. Etapa concluída."
-}
-
-# Conclusão
-Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
-`;
-            fs.writeFileSync(psScriptPath, psScriptContent, 'utf8');
-
-            const batContent = `@echo off\nchcp 65001 > nul\npowershell.exe -ExecutionPolicy Bypass -WindowStyle Hidden -File "${psScriptPath}"\n`;
-            const tempBat = path.join(os.tmpdir(), 'RunMaintenanceTask.bat');
-            fs.writeFileSync(tempBat, batContent, 'utf8');
-
-            // Monitor de status em tempo real
-            maintStatusWatcher = setInterval(() => {
-                if (fs.existsSync(statusFile)) {
-                    try {
-                        const raw = fs.readFileSync(statusFile, 'utf8');
-                        if (raw.trim()) {
-                            const data = JSON.parse(raw.trim());
-                            if (data.status === 'finished') {
-                                finishMaintenanceUI(true);
-                            } else {
-                                applyStepState(data.step, data.status, data.msg);
-                            }
-                        }
-                    } catch (_) {}
-                }
-            }, 400);
-
-            const command = `powershell.exe -Command "Start-Process cmd.exe -ArgumentList '/c \\"${tempBat}\\"' -Verb RunAs -WindowStyle Hidden -Wait"`;
-            
-            exec(command, { maxBuffer: 1024 * 1024 * 5 }, (error, stdout, stderr) => {
-                [statusFile, tempBat, psScriptPath].forEach(filePath => {
-                    if (fs.existsSync(filePath)) {
-                        try { fs.unlinkSync(filePath); } catch(_) {}
-                    }
-                });
-
-                if (error) {
-                    if (maintElapsedSeconds < 5) {
-                        finishMaintenanceUI(false, 'Permissão de Administrador recusada ou processo interrompido.');
-                        setStatus('error', 'Manutenção Cancelada', 'Permissão de Administrador negada no prompt UAC.');
-                    } else {
-                        finishMaintenanceUI(false, error.message);
-                        setStatus('error', 'Erro na Manutenção', `Falha na rotina de reparo: ${error.message}`);
-                    }
+                // Fase B (elevada): pasta de status criada pelo próprio processo elevado em %SystemRoot%\Temp
+                let statusDirName;
+                let maintArgLine;
+                try {
+                    statusDirName = newElevatedStatusDirName();
+                    maintArgLine = buildElevatedScriptArgLine(buildMaintElevatedScript(statusDirName, userSid));
+                } catch (errArg) {
+                    finishMaintenanceUI(false, `Não foi possível preparar o comando elevado da manutenção. ${userPart}`);
+                    setStatus('error', 'Erro na Manutenção', errArg.message);
                     return;
                 }
+                const statusFile = path.join(getElevatedStatusDirPath(statusDirName), 'maint_status.json');
 
-                finishMaintenanceUI(true);
-                setStatus('success', 'Manutenção Concluída', 'Rotinas de limpeza e reparo finalizadas com sucesso.');
-            });
+                let lastSeen = null;
+                maintStatusWatcher = setInterval(() => {
+                    const data = readJsonStatusFile(statusFile);
+                    if (!data) return;
+                    lastSeen = data;
+                    const msg = (Number(data.step) === 2 && data.status === 'done') ? `${data.msg} ${userPart}` : data.msg;
+                    applyStepState(data.step, data.status, msg);
+                }, 400);
+
+                runElevated(maintArgLine).then(({ code }) => {
+                    if (maintStatusWatcher) { clearInterval(maintStatusWatcher); maintStatusWatcher = null; }
+
+                    if (code === 1223 && !lastSeen) {
+                        finishMaintenanceUI(false, `Permissão de Administrador recusada no prompt UAC. Resultado parcial: ${userPart}`);
+                        setStatus('warning', 'Manutenção Cancelada', `Permissão de Administrador negada no UAC; só o perfil foi limpo. ${userPart}`);
+                        return;
+                    }
+                    if (code === 41) {
+                        finishMaintenanceUI(false, `Não foi possível criar a pasta de status protegida em C:\\Windows\\Temp; nenhuma etapa de sistema foi executada. ${userPart}`);
+                        setStatus('error', 'Erro na Manutenção', 'Pasta de status do processo elevado recusada (já existia ou sem ACL confiável).');
+                        return;
+                    }
+                    if (code !== 0) {
+                        const detail = `Processo de manutenção encerrou com código ${code === null ? 'desconhecido' : code}.`;
+                        finishMaintenanceUI(false, `${detail} ${userPart}`);
+                        setStatus('error', 'Erro na Manutenção', `Falha na rotina de reparo: ${detail}`);
+                        return;
+                    }
+
+                    // Fase C (sem elevação): Winget atualiza no contexto do usuário
+                    applyStepState(6, 'running', 'Verificando e aplicando atualizações via Winget...');
+                    runRoutineUnelevated('winget').then((wres) => {
+                        const wOk = wres && (wres.outcome === 'done' || wres.outcome === 'warning');
+                        if (!wOk) {
+                            const why = wres && wres.status && wres.status.msg ? wres.status.msg : 'Falha ao executar o Winget.';
+                            finishMaintenanceUI(false, `Etapas 1 a 5 concluídas. Winget: ${why}`);
+                            setStatus('warning', 'Manutenção Concluída com Avisos', `Winget: ${why}`);
+                            return;
+                        }
+                        finishMaintenanceUI(true);
+                        setStatus('success', 'Manutenção Concluída', `Rotinas de limpeza e reparo finalizadas com sucesso. ${userPart}`);
+                    });
+                });
+            }));
         });
     }
 
@@ -2206,84 +3060,291 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
 
     let isIndividualRoutineRunning = false;
 
-    function executeIndividualRoutine(routineKey, routineName, btnEl, options = {}) {
+    function restoreRoutineButton(btnEl, html, delayMs = 0) {
+        if (!btnEl) return;
+        const apply = () => {
+            // Botões de perfil travados com o app elevado continuam desabilitados
+            btnEl.disabled = btnEl.dataset && btnEl.dataset.profileLocked === '1';
+            btnEl.innerHTML = html;
+        };
+        if (delayMs > 0) setTimeout(apply, delayMs); else apply();
+    }
+
+    function offerAdminRelaunch(routineName, finalStatus) {
+        const adminMsg = (finalStatus && finalStatus.msg)
+            ? `${finalStatus.msg} — Esta rotina requer permissão de Administrador. Reinicie o CheckUP como Administrador para prosseguir.`
+            : 'Esta operação requer privilégios elevados de Administrador (código 5 / UAC). Reinicie o CheckUP como Administrador para executá-la.';
+        showToast('warning', `Requer Administrador: ${routineName}`, adminMsg, 6000);
+        setStatus('warning', 'Elevação UAC Necessária', `${routineName}: ${adminMsg}`);
+
+        if (typeof showConfirm === 'function') {
+            showConfirm(
+                'Elevação UAC Necessária',
+                `A rotina "${routineName}" requer privilégios de Administrador. Deseja reiniciar o CheckUP Windows como Administrador agora?`,
+                async () => {
+                    const res = window.checkupBridge && window.checkupBridge.relaunchAsAdmin
+                        ? await window.checkupBridge.relaunchAsAdmin()
+                        : await ipcRenderer.invoke('relaunch-as-admin');
+                    if (!res || !res.ok) {
+                        showToast('warning', 'Elevação UAC', (res && res.error) || 'Não foi possível elevar automaticamente.');
+                    }
+                }
+            );
+        }
+    }
+
+    // Junta as fases do botão Temporários (user sem elevação + system elevado) num resultado único.
+    // UAC cancelado ou falha na fase system com a fase user ok -> 'warning' com o resultado parcial.
+    function combineTempPhases(userRes, sysRes) {
+        const ok = (r) => r && (r.outcome === 'done' || r.outcome === 'warning');
+        const num = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
+        const mbOf = (r) => (ok(r) && r.status ? num(r.status.metricDeltaMB) : 0);
+        const filesOf = (r) => (ok(r) && r.status ? num(r.status.itemsAffected) : 0);
+        const round = (n) => Math.round(n * 100) / 100;
+
+        const userOk = ok(userRes);
+        const sysOk = ok(sysRes);
+        if (!userOk && !sysOk) {
+            // Nada foi limpo: prevalece o motivo da fase do sistema, se ela chegou a rodar
+            return sysRes && sysRes.outcome !== 'uac-cancel' ? sysRes : userRes;
+        }
+
+        const userMb = mbOf(userRes);
+        const sysMb = mbOf(sysRes);
+        const files = filesOf(userRes) + filesOf(sysRes);
+        const totalMb = round(userMb + sysMb);
+        const parts = [];
+        parts.push(userOk ? `%TEMP% do usuário ~${round(userMb)} MB` : '%TEMP% do usuário não foi limpo');
+        if (sysOk) {
+            parts.push(`C:\\Windows\\Temp ~${round(sysMb)} MB`);
+        } else if (sysRes && sysRes.outcome === 'uac-cancel') {
+            parts.push('C:\\Windows\\Temp não foi limpo (permissão de Administrador recusada no UAC)');
+        } else {
+            const why = sysRes && sysRes.status && sysRes.status.msg ? `: ${sysRes.status.msg}` : '';
+            parts.push(`C:\\Windows\\Temp não foi limpo${why}`);
+        }
+        const failedUserMsg = !userOk && userRes && userRes.status && userRes.status.msg ? ` Fase do usuário: ${userRes.status.msg}` : '';
+
+        const allDone = userOk && sysOk && userRes.outcome === 'done' && sysRes.outcome === 'done';
+        const outcome = allDone ? 'done' : 'warning';
+        const msg = `Limpeza de temporários${allDone ? ' concluída' : ' parcial'}: ${files} arquivo(s) removido(s) (~${totalMb} MB). ${parts.join('; ')}.${failedUserMsg}`;
+        return {
+            outcome,
+            exitCode: allDone ? 0 : null,
+            status: {
+                rotina: 'temp',
+                status: outcome,
+                msg,
+                percent: 100,
+                metricDeltaMB: totalMb,
+                itemsAffected: files,
+                phases: { user: userRes ? userRes.outcome : null, system: sysRes ? sysRes.outcome : null }
+            }
+        };
+    }
+
+    /**
+     * Executa uma rotina de core/ExecutarRotina.ps1 (elevada só quando o mapa de elevação exige).
+     *
+     * Assinaturas aceitas:
+     *   executeIndividualRoutine(rotina, options)                // nova (telas de prévia/confirmação)
+     *   executeIndividualRoutine(rotina, nome, botao, options)   // legado (botões da aba Otimização)
+     *
+     * options: { name, button, modo, timeout, silent, onSuccess(status), onError(err, status) }
+     * Retorna Promise<status final>. O objeto traz o JSON gravado pela rotina
+     * (rotina, status, msg, percent, exitCode, requiresAdmin, items, count, truncated, pid)
+     * acrescido de `outcome` (done|warning|error|admin|uac-cancel|stalled|launch-fail|busy).
+     */
+    async function executeIndividualRoutine(routineKey, arg2, arg3, arg4) {
+        let options;
+        if (arg2 && typeof arg2 === 'object' && !(arg2 instanceof HTMLElement)) {
+            options = { ...arg2 };
+        } else {
+            options = { ...(arg4 || {}), name: arg2, button: arg3 };
+        }
+        const routineName = options.name || String(routineKey || 'Rotina');
+        const btnEl = options.button || null;
+
         if (isIndividualRoutineRunning || isAppPaused) {
             showToast('warning', 'Operação em Andamento', 'Aguarde a conclusão da tarefa atual antes de iniciar outra.');
-            return;
+            return { rotina: routineKey, status: 'error', msg: 'Outra operação em andamento.', outcome: 'busy' };
         }
-
-        if (!btnEl) return;
 
         isIndividualRoutineRunning = true;
-        const originalHtml = btnEl.innerHTML;
-        btnEl.disabled = true;
-        btnEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Executando...';
+        const originalHtml = btnEl ? btnEl.innerHTML : '';
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.innerHTML = '<span class="material-symbols-outlined" style="font-size: 15px;">progress_activity</span> Executando...';
+        }
 
-        showToast('info', routineName, 'Iniciando rotina do Windows em segundo plano...');
+        if (!options.silent) showToast('info', routineName, 'Iniciando rotina do Windows em segundo plano...');
         setStatus('action', `Executando: ${routineName}`, 'Aguarde a finalização da rotina nativa...');
 
-        const psScriptPath = path.join(projectRoot, 'core', 'ExecutarRotina.ps1');
-        const statusFile = path.join(os.tmpdir(), `checkup_status_${routineKey}.json`);
-        const tempBat = path.join(os.tmpdir(), `checkup_run_${routineKey}.bat`);
-
-        if (fs.existsSync(statusFile)) {
-            try { fs.unlinkSync(statusFile); } catch(_) {}
-        }
-
-        const extraArgs = options.modo ? ` -Modo "${options.modo}"` : '';
-        const batContent = `@echo off\nchcp 65001 > nul\npowershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${psScriptPath}" -Rotina ${routineKey}${extraArgs} -StatusFile "${statusFile}"\n`;
-        try {
-            fs.writeFileSync(tempBat, batContent, 'utf8');
-        } catch (errWrite) {
-            console.error('Falha ao escrever bat temporário:', errWrite);
-        }
-
-        // Monitor de progresso da rotina individual
-        const watcher = setInterval(() => {
-            if (fs.existsSync(statusFile)) {
-                try {
-                    const raw = fs.readFileSync(statusFile, 'utf8');
-                    if (raw.trim()) {
-                        const parsed = JSON.parse(raw.trim());
-                        if (parsed.msg) {
-                            setStatus('action', `Rotina: ${routineName}`, parsed.msg);
+        const runOnce = async (modo, elevate) => {
+            try {
+                return await runRoutineProcess(routineKey, {
+                    elevate,
+                    modo,
+                    timeout: options.timeout,
+                    itemsPayload: options.itemsPayload,
+                    onProgress: (st) => {
+                        if (st && st.msg) setStatus('action', `Rotina: ${routineName}`, st.msg);
+                    },
+                    onStillRunning: (st) => {
+                        // Timeout do launcher com a rotina ainda viva: NÃO é falha nem UAC cancelado
+                        const msg = (st && st.msg) ? st.msg : 'A rotina segue em execução no Windows.';
+                        showToast('info', `${routineName}: ainda em execução`, 'A rotina está demorando mais que o esperado, mas continua rodando. O CheckUP seguirá acompanhando.', 7000);
+                        setStatus('action', `Ainda em execução: ${routineName}`, msg);
+                        if (btnEl) {
+                            btnEl.innerHTML = '<span class="material-symbols-outlined" style="font-size: 15px;">hourglass_top</span> Ainda em execução...';
                         }
                     }
-                } catch (_) {}
+                });
+            } catch (_) {
+                return { outcome: 'launch-fail', status: null, exitCode: null, elevated: elevate };
             }
-        }, 500);
+        };
 
-        const command = `powershell.exe -Command "Start-Process cmd.exe -ArgumentList '/c \\"${tempBat}\\"' -Verb RunAs -WindowStyle Hidden -Wait"`;
+        let result;
+        if (routineKey === 'temp' && !options.modo) {
+            // Duas fases: %TEMP% do perfil sem elevação, depois %SystemRoot%\Temp elevado
+            // App elevado: a fase do perfil é pulada (o core recusaria com exit 6)
+            const userRes = (await isAppElevated())
+                ? { outcome: 'no-admin', status: { status: 'error', requiresNoAdmin: true, msg: `%TEMP% do usuário pulado: o CheckUP está rodando como Administrador. ${ELEVATED_APP_PROFILE_HINT}` }, exitCode: 6 }
+                : await runOnce('user', false);
+            setStatus('action', `Executando: ${routineName}`, 'Temporários do usuário concluídos; pedindo Administrador para C:\\Windows\\Temp...');
+            const sysRes = await runOnce('system', true);
+            result = combineTempPhases(userRes, sysRes);
+        } else if (isProfileRoutine(routineKey, options.modo) && await isAppElevated()) {
+            // Nem chega a iniciar: elevado, o core recusaria com exit 6
+            result = { outcome: 'no-admin', status: { rotina: routineKey, status: 'error', requiresNoAdmin: true, msg: 'O CheckUP está rodando como Administrador.' }, exitCode: 6 };
+        } else {
+            const elevate = routineNeedsElevation(routineKey, options.modo);
+            result = await runOnce(options.modo, elevate);
 
-        exec(command, { maxBuffer: 1024 * 1024 * 5 }, (error) => {
-            clearInterval(watcher);
-            [statusFile, tempBat].forEach(f => {
-                if (fs.existsSync(f)) {
-                    try { fs.unlinkSync(f); } catch(_) {}
+            // Exit 5 numa rotina não elevada: oferece rodar a mesma rotina com UAC (exceto as de perfil)
+            if (result.outcome === 'admin' && !elevate) {
+                if (isProfileRoutine(routineKey, options.modo)) {
+                    result = {
+                        ...result,
+                        outcome: 'error',
+                        status: {
+                            ...(result.status || {}),
+                            rotina: routineKey,
+                            status: 'error',
+                            msg: 'Esta rotina limpa só o seu perfil e não é executada como Administrador. Abra o CheckUP sem "Executar como administrador" e tente de novo.'
+                        }
+                    };
+                } else {
+                    const wantsElevation = await showDialog({
+                        title: 'Elevação UAC Necessária',
+                        icon: '🛡️',
+                        message: `A rotina "${routineName}" precisa de permissão de Administrador para continuar. Deseja executá-la com Administrador agora? O Windows vai pedir a confirmação no prompt do UAC.`,
+                        confirmText: 'Executar como Administrador',
+                        cancelText: 'Cancelar',
+                        initialFocus: 'cancel',
+                        returnFocus: btnEl
+                    });
+                    if (wantsElevation) {
+                        result = await runOnce(options.modo, true);
+                    } else {
+                        result = { ...result, outcome: 'uac-cancel' };
+                    }
                 }
-            });
+            }
+        }
 
-            isIndividualRoutineRunning = false;
+        isIndividualRoutineRunning = false;
 
-            if (error) {
-                btnEl.disabled = false;
-                btnEl.innerHTML = originalHtml;
-                showToast('warning', routineName, 'A operação foi cancelada ou requer permissões de Administrador.');
-                setStatus('warning', 'Rotina Interrompida', `A rotina ${routineName} foi cancelada ou não obteve elevação.`);
-                return;
+        const outcome = result.outcome;
+        const finalStatus = result.status && typeof result.status === 'object'
+            ? { ...result.status, outcome }
+            : { rotina: routineKey, status: 'error', msg: '', exitCode: result.exitCode, outcome };
+
+        if (outcome === 'done' || outcome === 'warning') {
+            const rawDelta = Number(finalStatus.metricDeltaMB);
+            const deltaMB = !isNaN(rawDelta) && rawDelta > 0 ? Math.round(rawDelta * 10) / 10 : 0;
+
+            let successMsg = finalStatus.msg || 'Rotina finalizada com êxito!';
+            // Contagens novas do core: só aparecem quando > 0 (e se o msg do core ainda não as citou)
+            const skippedProfile = Number(finalStatus.skippedProfile) || 0;
+            const skippedReparse = Number(finalStatus.skippedReparse) || 0;
+            if (skippedProfile > 0 && !/perfil do usuário pulado/i.test(successMsg)) {
+                successMsg += ` ${skippedProfile} alvo(s) do perfil pulado(s) (processo elevado não limpa o perfil).`;
+            }
+            if (skippedReparse > 0 && !/junction\/symlink no caminho/i.test(successMsg)) {
+                successMsg += ` ${skippedReparse} alvo(s) pulado(s) por junction/symlink no caminho.`;
+            }
+            if (btnEl) {
+                if (deltaMB > 0) {
+                    const deltaTag = `+${deltaMB} MB liberados`;
+                    btnEl.innerHTML = `<span class="material-symbols-outlined" style="font-size: 15px; color: #2dd4bf;">check_circle</span> Concluído! <span class="font-mono" style="font-size: 11px; color: #2dd4bf; margin-left: 4px; font-weight: 600;">(${deltaTag})</span>`;
+                    const cardEl = btnEl.closest('.opt-single-card');
+                    if (cardEl) {
+                        let deltaBadge = cardEl.querySelector('.opt-metric-delta');
+                        if (!deltaBadge) {
+                            deltaBadge = document.createElement('span');
+                            deltaBadge.className = 'opt-metric-delta font-mono';
+                            deltaBadge.style.cssText = 'font-size: 10px; color: #2dd4bf; background: rgba(45, 212, 191, 0.1); border: 1px solid rgba(45, 212, 191, 0.3); border-radius: 4px; padding: 2px 6px;';
+                            const topEl = cardEl.querySelector('.opt-single-top-meta') || cardEl.querySelector('.opt-single-top');
+                            if (topEl) topEl.appendChild(deltaBadge);
+                        }
+                        deltaBadge.innerText = `+${deltaMB} MB`;
+                    }
+                } else {
+                    btnEl.innerHTML = '<span class="material-symbols-outlined" style="font-size: 15px; color: #2dd4bf;">check_circle</span> Concluído!';
+                }
+            }
+            if (deltaMB > 0) successMsg = `${successMsg} (+${deltaMB} MB liberados)`;
+
+            if (outcome === 'warning') {
+                showToast('warning', routineName, successMsg);
+                setStatus('warning', 'Rotina Concluída com Avisos', `${routineName}: ${successMsg}`);
+            } else {
+                showToast('success', routineName, successMsg);
+                setStatus('success', 'Rotina Concluída', `${routineName}: ${successMsg}`);
             }
 
-            // Sucesso
-            btnEl.innerHTML = '<i class="fa-solid fa-circle-check" style="color: #2dd4bf;"></i> Concluído!';
-            showToast('success', routineName, 'Rotina finalizada com êxito!');
-            setStatus('success', 'Rotina Concluída', `${routineName} finalizada com sucesso.`);
+            if (typeof options.onSuccess === 'function') {
+                try { options.onSuccess(finalStatus); } catch (_) {}
+            }
+            restoreRoutineButton(btnEl, originalHtml, 3500);
+            return finalStatus;
+        }
 
-            setTimeout(() => {
-                btnEl.disabled = false;
-                btnEl.innerHTML = originalHtml;
-            }, 3500);
-        });
+        restoreRoutineButton(btnEl, originalHtml);
+
+        if (outcome === 'no-admin') {
+            // Rotina de perfil recusada por estar elevada: nunca oferece elevação
+            const base = finalStatus.msg || 'Esta limpeza mexe só no seu perfil e não roda como Administrador.';
+            const msg = base.includes(ELEVATED_APP_PROFILE_HINT) ? base : `${base} ${ELEVATED_APP_PROFILE_HINT}`;
+            showToast('warning', routineName, msg, 7000);
+            setStatus('warning', 'Rotina Sem Administrador', `${routineName}: ${msg}`);
+        } else if (outcome === 'admin') {
+            offerAdminRelaunch(routineName, finalStatus);
+        } else if (outcome === 'uac-cancel') {
+            showToast('warning', routineName, 'Permissão de Administrador recusada no prompt UAC.');
+            setStatus('warning', 'UAC Cancelado', `${routineName}: a elevação foi recusada no prompt do Windows.`);
+        } else if (outcome === 'stalled') {
+            const msg = 'A rotina parou de responder sem gravar um resultado final. Verifique o Windows e tente novamente.';
+            showToast('error', routineName, msg);
+            setStatus('error', 'Rotina Sem Resposta', `${routineName}: ${msg}`);
+        } else {
+            const errMsg = (outcome === 'error' && finalStatus.msg)
+                ? finalStatus.msg
+                : 'Não foi possível iniciar a rotina (script ausente ou falha ao elevar).';
+            showToast('error', routineName, errMsg);
+            setStatus('error', 'Rotina Interrompida', `${routineName}: ${errMsg}`);
+        }
+
+        if (typeof options.onError === 'function') {
+            try { options.onError(new Error(outcome), finalStatus); } catch (_) {}
+        }
+        return finalStatus;
     }
+
+    // Exposto para a futura tela de prévia/confirmação (ex.: regclean com -Modo apply)
+    window.executeIndividualRoutine = executeIndividualRoutine;
 
     // Vinculação dos Botões Individuais da Aba Otimização
     const singleRoutineButtons = [
@@ -2300,19 +3361,374 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
         { id: 'btnSingleExplorerClean', key: 'explorerclean', name: 'Limpeza do Histórico do Explorer' },
         { id: 'btnSingleThumbClean', key: 'thumbclean', name: 'Limpeza de Miniaturas & Ícones' },
         { id: 'btnSingleRegClean', key: 'regclean', name: 'Limpeza de Registro Órfão' },
+        { id: 'btnSingleRegRestore', key: 'restorereg', name: 'Restauração de Backup do Registro' },
         { id: 'btnSingleDuplicates', key: 'duplicates', name: 'Localizador de Duplicados' },
         { id: 'btnSingleCloudClean', key: 'cloudclean', name: 'Limpador de Caches de Nuvem' },
         { id: 'btnSingleDriverAudit', key: 'driveraudit', name: 'Auditoria de Drivers do Windows' },
         { id: 'btnSingleProcessFreeze', key: 'processfreeze', name: 'Otimizador de Processos (EcoQoS)' }
     ];
 
+    // ---------------------------------------------------------
+    // Nível de risco por rotina (texto conferido com core/ExecutarRotina.ps1
+    // e core/RotinasLimpeza.ps1). 'confirm' ausente = executa direto.
+    //   safe         -> Seguro       (só leitura ou reparo nativo do Windows)
+    //   caution      -> Atenção      (apaga/altera algo de baixo impacto ou reversível)
+    //   irreversible -> Irreversível (apaga sem possibilidade de recuperação)
+    // ---------------------------------------------------------
+    const RISK_LABELS = { safe: 'Seguro', caution: 'Atenção', irreversible: 'Irreversível' };
+    const RISK_ICONS = { safe: '🛡️', caution: '⚠️', irreversible: '⛔' };
+
+    const ROUTINE_RISK = {
+        sfc: { level: 'safe', hint: 'Só repara arquivos do Windows a partir das cópias oficiais.' },
+        dism: { level: 'safe', hint: 'Repara a imagem do Windows (/RestoreHealth); não remove nada seu.' },
+        trim: { level: 'safe', hint: 'ReTrim/otimização nativa do volume C:.' },
+        winget: { level: 'safe', hint: 'Atualiza os programas instalados pelo Winget.' },
+        wupdate: { level: 'safe', hint: 'O cache de download do Windows Update é baixado de novo quando preciso.' },
+        driveraudit: { level: 'safe', hint: 'Somente leitura: lista falhas de drivers.' },
+        battery: { level: 'safe', hint: 'Somente leitura: relatório de bateria.' },
+        duplicates: { level: 'safe', hint: 'Somente leitura: lista duplicados em Downloads, não apaga nada.' },
+        dns: {
+            level: 'caution',
+            hint: 'Redefine Winsock e TCP/IP; exige reiniciar.',
+            confirm: {
+                title: 'Otimização de Rede & DNS',
+                message: 'Limpa o cache DNS e, como Administrador, redefine o Winsock e a pilha TCP/IP (netsh winsock reset e netsh int ip reset).\n\nIP fixo, DNS manual e alguns VPNs ou proxies podem precisar ser configurados de novo. Não há backup automático. É preciso reiniciar o Windows para concluir.',
+                confirmText: 'Redefinir rede'
+            }
+        },
+        temp: {
+            level: 'caution',
+            hint: 'Apaga %TEMP% e Windows\\Temp sem passar pela Lixeira.',
+            confirm: {
+                title: 'Limpeza de Temporários',
+                message: 'Apaga os arquivos de %TEMP% e C:\\Windows\\Temp. Arquivos em uso e os do CheckUP são ignorados. O %TEMP% é limpo sem elevação; para C:\\Windows\\Temp o Windows pede permissão de Administrador (UAC).\n\nA exclusão é definitiva (não vai para a Lixeira). Feche instaladores em andamento antes de continuar.',
+                confirmText: 'Limpar temporários'
+            }
+        },
+        browserclean: {
+            level: 'caution',
+            hint: 'Só caches; cookies, senhas e histórico ficam intactos.',
+            confirm: {
+                title: 'Limpeza de Caches de Navegadores',
+                message: 'Apaga os caches de páginas, código e GPU do Edge, Chrome, Brave, Opera e Firefox, os caches de shader da placa de vídeo e o cache de Otimização de Entrega do Windows Update.\n\nCookies, senhas e histórico não são apagados: você continua conectado nos sites. As páginas podem abrir um pouco mais devagar na primeira visita.',
+                confirmText: 'Limpar caches'
+            }
+        },
+        explorerclean: {
+            level: 'caution',
+            hint: 'Apaga históricos de uso; seus arquivos não são tocados.',
+            confirm: {
+                title: 'Limpeza do Histórico do Explorer',
+                message: 'Apaga a lista de itens recentes, as Jump Lists da barra de tarefas e o histórico do Executar, da barra de endereços, da pesquisa e das caixas Abrir/Salvar. As pastas fixadas no Acesso Rápido são preservadas.\n\nNão dá para desfazer. Seus arquivos em si não são alterados.',
+                confirmText: 'Limpar histórico'
+            }
+        },
+        thumbclean: {
+            level: 'caution',
+            hint: 'Reinicia o Windows Explorer; os caches são recriados.',
+            confirm: {
+                title: 'Limpeza de Miniaturas & Ícones',
+                message: 'O Windows Explorer será fechado e reaberto: janelas de pastas abertas serão fechadas e a barra de tarefas pisca por alguns segundos. Os caches de miniaturas e ícones são apagados e recriados pelo Windows.\n\nAs miniaturas podem demorar para reaparecer na primeira abertura das pastas.',
+                confirmText: 'Reiniciar Explorer e limpar'
+            }
+        },
+        regclean: {
+            level: 'caution',
+            hint: 'Mostra a prévia antes; backup .reg de cada chave.'
+        },
+        restorereg: {
+            level: 'caution',
+            hint: 'Reimporta o backup mais recente do limpador de registro.',
+            confirm: {
+                title: 'Restaurar Backup do Registro',
+                message: 'Reimporta o backup mais recente criado pelo limpador de registro do CheckUP, recriando as chaves e valores que foram removidos.\n\nRequer Administrador. Só chaves das categorias auditadas pelo CheckUP são restauradas.',
+                confirmText: 'Restaurar backup'
+            }
+        },
+        cloudclean: {
+            level: 'caution',
+            hint: 'Só logs e cache de transferência; arquivos sincronizados ficam intactos.',
+            confirm: {
+                title: 'Limpador de Caches de Nuvem',
+                message: 'Apaga os logs do OneDrive e do Google Drive e o cache de transferência do Dropbox (.dropbox.cache). Arquivos sincronizados e caches de conteúdo não são tocados. OneDrive, Google Drive, Dropbox e Office precisam estar fechados.\n\nOs logs apagados não podem ser recuperados.',
+                confirmText: 'Limpar caches de nuvem'
+            }
+        },
+        processfreeze: {
+            level: 'caution',
+            hint: 'Reduz a prioridade de apps em segundo plano até serem reabertos.',
+            confirm: {
+                title: 'Otimizador de Processos (EcoQoS)',
+                message: 'Coloca Spotify, Discord, Epic Games Launcher e Steam (se estiverem abertos) em prioridade ociosa e Modo Eficiência, e libera a memória de trabalho deles.\n\nEsses apps podem responder mais devagar enquanto estiverem abertos. Fechar e reabrir o app desfaz o ajuste.',
+                confirmText: 'Aplicar Modo Eficiência'
+            }
+        },
+        winsxs: {
+            level: 'irreversible',
+            hint: 'Remove versões antigas de componentes e relatórios de erro sem volta.',
+            confirm: {
+                title: 'Limpeza da Pasta WinSxS',
+                message: 'Executa DISM /StartComponentCleanup, que remove versões antigas e substituídas de componentes do Windows, e apaga relatórios de erro (WER), despejos de falha e logs DISM/CBS com mais de 7 dias.\n\nNão dá para desfazer: os componentes e relatórios removidos não podem ser recuperados. Pode exigir reiniciar o Windows.',
+                confirmText: 'Limpar WinSxS'
+            }
+        },
+        recyclebin: {
+            level: 'irreversible',
+            hint: 'Esvazia a Lixeira de todos os discos.',
+            confirm: {
+                title: 'Esvaziar Lixeira',
+                message: 'Esvazia a Lixeira de todos os discos.\n\nOs arquivos serão apagados definitivamente e não poderão ser recuperados.',
+                confirmText: 'Esvaziar Lixeira'
+            }
+        }
+    };
+
+    function isRoutineBusy() {
+        if (isIndividualRoutineRunning || isAppPaused) {
+            showToast('warning', 'Operação em Andamento', 'Aguarde a conclusão da tarefa atual antes de iniciar outra.');
+            return true;
+        }
+        return false;
+    }
+
+    // Resolve true quando a rotina pode seguir (segura ou confirmada pelo usuário)
+    async function confirmRoutineRisk(routineKey, originBtn) {
+        const risk = ROUTINE_RISK[routineKey];
+        if (!risk || !risk.confirm) return true;
+        return showDialog({
+            title: risk.confirm.title,
+            message: risk.confirm.message,
+            icon: RISK_ICONS[risk.level] || '⚠️',
+            confirmText: risk.confirm.confirmText || 'Confirmar',
+            cancelText: 'Cancelar',
+            initialFocus: 'cancel',
+            returnFocus: originBtn || null
+        });
+    }
+
+    // --- Prévia do limpador de registro (scan -> modal -> apply) ---
+    const REG_PREVIEW_VISIBLE_ROWS = 100;
+    const REG_HKCU_SKIP_TEXT = 'não será removido nesta versão';
+
+    // O apply elevado pula itens do HKCU (processo elevado não mexe no perfil): só HKLM é removido
+    function isHkcuRegKey(key) {
+        return /^(HKEY_CURRENT_USER|HKCU)(\\|:|$)/i.test(String(key || '').trim());
+    }
+
+    function buildRegistryPreviewBody(items, total, truncated) {
+        const root = document.createElement('div');
+        root.className = 'reg-preview';
+
+        const groups = new Map();
+        items.forEach(it => {
+            const cat = (it && it.category) ? String(it.category) : 'Outros';
+            if (!groups.has(cat)) groups.set(cat, []);
+            groups.get(cat).push(it);
+        });
+
+        const summary = document.createElement('p');
+        summary.className = 'reg-preview-summary';
+        const hkcuCount = items.filter(it => it && isHkcuRegKey(it.key)).length;
+        summary.textContent = `${total} entrada(s) órfã(s) em ${groups.size} categoria(s).`
+            + (hkcuCount > 0 ? ` ${hkcuCount} do HKCU (seu perfil) aparecem marcadas e ${REG_HKCU_SKIP_TEXT}.` : '');
+        root.appendChild(summary);
+
+        const chips = document.createElement('ul');
+        chips.className = 'reg-preview-chips';
+        chips.setAttribute('aria-label', 'Contagem por categoria');
+        groups.forEach((list, cat) => {
+            const li = document.createElement('li');
+            li.className = 'reg-preview-chip font-mono';
+            li.textContent = `${cat} · ${list.length}`;
+            chips.appendChild(li);
+        });
+        root.appendChild(chips);
+
+        const listEl = document.createElement('div');
+        listEl.className = 'reg-preview-list';
+        listEl.tabIndex = 0; // rolagem por teclado
+        listEl.setAttribute('role', 'region');
+        listEl.setAttribute('aria-label', 'Entradas que serão removidas');
+
+        let shown = 0;
+        for (const [cat, list] of groups) {
+            if (shown >= REG_PREVIEW_VISIBLE_ROWS) break;
+            const head = document.createElement('div');
+            head.className = 'reg-preview-group';
+            head.textContent = `${cat} (${list.length})`;
+            listEl.appendChild(head);
+            for (const it of list) {
+                if (shown >= REG_PREVIEW_VISIBLE_ROWS) break;
+                const row = document.createElement('div');
+                row.className = 'reg-preview-row';
+                const keyEl = document.createElement('span');
+                keyEl.className = 'reg-preview-key font-mono';
+                keyEl.textContent = String(it.key || '');
+                keyEl.title = String(it.key || '');
+                const nameEl = document.createElement('span');
+                nameEl.className = 'reg-preview-name';
+                const valueTxt = (it.value === null || it.value === undefined) ? '' : String(it.value);
+                nameEl.textContent = valueTxt ? `${it.name || ''} = ${valueTxt}` : String(it.name || '');
+                nameEl.title = nameEl.textContent;
+                row.append(keyEl, nameEl);
+                if (isHkcuRegKey(it.key)) {
+                    row.classList.add('reg-preview-row-skipped');
+                    const skipEl = document.createElement('span');
+                    skipEl.className = 'reg-preview-skip';
+                    skipEl.textContent = `HKCU: ${REG_HKCU_SKIP_TEXT}`;
+                    row.appendChild(skipEl);
+                }
+                listEl.appendChild(row);
+                shown++;
+            }
+        }
+        root.appendChild(listEl);
+
+        if (truncated || shown < total) {
+            const warn = document.createElement('p');
+            warn.className = 'reg-preview-warn';
+            warn.textContent = truncated
+                ? `Mostrando ${shown} de ${total}. A lista recebida do Windows foi resumida: só as ${items.length} entradas desta prévia serão removidas (rode a limpeza de novo para o restante).`
+                : `Mostrando ${shown} de ${total}. Todas as ${total} entradas desta prévia serão removidas.`;
+            root.appendChild(warn);
+        }
+
+        const note = document.createElement('p');
+        note.className = 'reg-preview-note';
+        note.textContent = 'Um backup .reg de cada chave será criado antes; você pode restaurar depois pelo botão de restauração ao lado de "Limpar Registro".';
+        root.appendChild(note);
+
+        return root;
+    }
+
+    async function runRegistryCleanWithPreview(btn, routineName) {
+        if (isRoutineBusy()) return;
+
+        // O botão é controlado aqui na prévia para não herdar o "Concluído!" do scan
+        const originalHtml = btn ? btn.innerHTML : '';
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span class="material-symbols-outlined" style="font-size: 15px;">progress_activity</span> Analisando...';
+        }
+        let scan;
+        try {
+            scan = await executeIndividualRoutine('regclean', { name: `${routineName} (prévia)`, silent: true });
+        } finally {
+            restoreRoutineButton(btn, originalHtml);
+        }
+
+        if (!scan || (scan.outcome !== 'done' && scan.outcome !== 'warning')) return; // erro já sinalizado
+
+        const items = Array.isArray(scan.items) ? scan.items : [];
+        const totalRaw = Number(scan.count);
+        const total = Number.isFinite(totalRaw) && totalRaw >= 0 ? totalRaw : items.length;
+        if (total === 0) {
+            showToast('info', routineName, 'Nenhuma entrada órfã encontrada');
+            return;
+        }
+
+        // Só o que veio na prévia é aprovado; o core remove a interseção com um novo scan
+        const approved = items
+            .filter(it => it && typeof it.category === 'string' && typeof it.key === 'string' && typeof it.name === 'string')
+            .filter(it => !isHkcuRegKey(it.key))
+            .map(it => ({ category: it.category, key: it.key, name: it.name }));
+        if (approved.length === 0) {
+            const onlyHkcu = items.some(it => it && isHkcuRegKey(it.key));
+            showToast('warning', routineName, onlyHkcu
+                ? `A prévia só encontrou itens do HKCU (seu perfil), que ${REG_HKCU_SKIP_TEXT}. Nada foi alterado.`
+                : 'A prévia não trouxe itens válidos; nada foi alterado.');
+            return;
+        }
+
+        const confirmed = await showDialog({
+            title: 'Prévia da Limpeza de Registro',
+            message: 'Estas referências apontam para programas ou arquivos que não existem mais no disco. Só os itens desta prévia que ainda existirem serão removidos.',
+            icon: RISK_ICONS.caution,
+            confirmText: `Remover ${approved.length} ${approved.length === 1 ? 'item' : 'itens'}`,
+            cancelText: 'Cancelar',
+            initialFocus: 'cancel',
+            body: buildRegistryPreviewBody(items, total, scan.truncated === true),
+            wide: true,
+            returnFocus: btn
+        });
+        if (!confirmed) {
+            setStatus('info', 'Limpeza de Registro Cancelada', 'Nada foi alterado no Registro.');
+            return;
+        }
+
+        await executeIndividualRoutine('regclean', {
+            name: routineName,
+            button: btn,
+            modo: 'apply',
+            itemsPayload: { format: 'checkup-regclean-approved', version: 1, items: approved }
+        });
+    }
+
+    // Selo de risco nos cards da aba Otimização
+    function attachRiskBadge(btn, routineKey) {
+        const risk = ROUTINE_RISK[routineKey];
+        const card = btn ? btn.closest('.opt-single-card') : null;
+        if (!risk || !card || card.querySelector('.opt-risk-badge')) return;
+        const top = card.querySelector('.opt-single-top');
+        if (!top) return;
+
+        let meta = top.querySelector('.opt-single-top-meta');
+        if (!meta) {
+            meta = document.createElement('div');
+            meta.className = 'opt-single-top-meta';
+            const timeBadge = top.querySelector('.opt-badge-time');
+            top.appendChild(meta);
+            if (timeBadge) meta.appendChild(timeBadge);
+        }
+        const badge = document.createElement('span');
+        badge.className = `opt-risk-badge risk-${risk.level} font-mono`;
+        badge.textContent = RISK_LABELS[risk.level] || '';
+        badge.title = risk.hint || '';
+        meta.insertBefore(badge, meta.firstChild);
+    }
+
     singleRoutineButtons.forEach(item => {
         const btn = document.getElementById(item.id);
-        if (btn) {
-            btn.addEventListener('click', () => {
-                executeIndividualRoutine(item.key, item.name, btn);
-            });
-        }
+        if (!btn) return;
+        // O botão de restauração divide o card com o limpador de registro: o selo é do limpador
+        if (item.key !== 'restorereg') attachRiskBadge(btn, item.key);
+
+        btn.addEventListener('click', async () => {
+            if (item.key === 'regclean') {
+                runRegistryCleanWithPreview(btn, item.name);
+                return;
+            }
+            if (isRoutineBusy()) return;
+            const ok = await confirmRoutineRisk(item.key, btn);
+            if (!ok) return;
+            executeIndividualRoutine(item.key, item.name, btn);
+        });
+    });
+
+    // App elevado: desabilita as rotinas de perfil (sem tentar de-elevar o token)
+    isAppElevated().then((elevated) => {
+        if (!elevated) return;
+        const profileButtons = singleRoutineButtons
+            .filter(item => PROFILE_ROUTINES.has(item.key))
+            .map(item => document.getElementById(item.id));
+        profileButtons.push(document.getElementById('btnGenerateBatteryReport'));
+        profileButtons.forEach((btn) => {
+            if (!btn) return;
+            btn.disabled = true;
+            btn.title = ELEVATED_APP_PROFILE_HINT;
+            btn.setAttribute('aria-disabled', 'true');
+            btn.dataset.profileLocked = '1';
+            const card = btn.closest('.opt-single-card');
+            const meta = card ? (card.querySelector('.opt-single-top-meta') || card.querySelector('.opt-single-top')) : null;
+            if (meta && !meta.querySelector('.opt-profile-lock')) {
+                const badge = document.createElement('span');
+                badge.className = 'opt-risk-badge risk-caution opt-profile-lock font-mono';
+                badge.textContent = 'Sem admin';
+                badge.title = ELEVATED_APP_PROFILE_HINT;
+                meta.appendChild(badge);
+            }
+        });
+        showToast('warning', 'CheckUP como Administrador', `As limpezas do seu perfil (navegadores, Explorer, miniaturas, nuvem, duplicados, bateria e %TEMP%) ficam desativadas. ${ELEVATED_APP_PROFILE_HINT}`, 8000);
     });
 
     // =========================================================
@@ -2334,7 +3750,7 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
     }
 
     if (btnApplyServiceProfile) {
-        btnApplyServiceProfile.addEventListener('click', () => {
+        btnApplyServiceProfile.addEventListener('click', async () => {
             const selectedRadio = document.querySelector('input[name="serviceProfileRadio"]:checked');
             const selectedVal = selectedRadio ? selectedRadio.value : 'balanced';
 
@@ -2348,13 +3764,31 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
                 nomePerfil = 'Economia & Silencioso';
             }
 
-            executeIndividualRoutine('profile', `Perfil: ${nomePerfil}`, btnApplyServiceProfile, {
-                modo: modo
-            });
-
-            if (activeServiceProfileBadge) {
-                activeServiceProfileBadge.innerText = modo.charAt(0).toUpperCase() + modo.slice(1);
+            // Gamer/Economia mudam serviços e plano de energia; Equilibrado é o próprio "desfazer"
+            if (modo !== 'equilibrado') {
+                if (isRoutineBusy()) return;
+                const efeito = modo === 'gamer'
+                    ? 'SysMain, Windows Search, Spooler de impressão, DiagTrack e MapsBroker passam para inicialização manual e são parados (impressão e indexação da pesquisa ficam paradas), e o plano de energia muda para Alto Desempenho.'
+                    : 'SysMain, Windows Search e DiagTrack passam para inicialização manual e são parados (a indexação da pesquisa fica parada), e o plano de energia muda para Economia de Energia.';
+                const ok = await showDialog({
+                    title: `Aplicar Perfil: ${nomePerfil}`,
+                    icon: RISK_ICONS.caution,
+                    message: `${efeito}\n\nPara desfazer, aplique o perfil Equilibrado, que restaura os serviços e o plano de energia padrão do Windows.`,
+                    confirmText: 'Aplicar perfil',
+                    initialFocus: 'cancel',
+                    returnFocus: btnApplyServiceProfile
+                });
+                if (!ok) return;
             }
+
+            executeIndividualRoutine('profile', `Perfil: ${nomePerfil}`, btnApplyServiceProfile, {
+                modo: modo,
+                onSuccess: () => {
+                    if (activeServiceProfileBadge) {
+                        activeServiceProfileBadge.innerText = modo.charAt(0).toUpperCase() + modo.slice(1);
+                    }
+                }
+            });
         });
     }
 
@@ -2367,11 +3801,15 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
 
     if (btnCreateRestorePoint) {
         btnCreateRestorePoint.addEventListener('click', () => {
-            executeIndividualRoutine('restore', 'Criar Ponto de Restauração', btnCreateRestorePoint, { modo: 'criar' });
-            if (valRestoreLastDate) {
-                const now = new Date();
-                valRestoreLastDate.innerText = `Criado hoje às ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-            }
+            executeIndividualRoutine('restore', 'Criar Ponto de Restauração', btnCreateRestorePoint, {
+                modo: 'criar',
+                onSuccess: () => {
+                    if (valRestoreLastDate) {
+                        const now = new Date();
+                        valRestoreLastDate.innerText = `Criado hoje às ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+                    }
+                }
+            });
         });
     }
 
@@ -2395,7 +3833,8 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
         const hwBatteryEl = document.getElementById('hardwareBattery');
         const hwBeacon = document.getElementById('valBatteryBeacon');
 
-        exec('powershell.exe -NoProfile -Command "$b = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue; if ($b) { $b.EstimatedChargeRemaining } else { -1 }"', (err, stdout) => {
+        const psScript = '$b = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue; if ($b) { $b.EstimatedChargeRemaining } else { -1 }';
+        runPowerShellEncoded(psScript, (err, stdout) => {
             const charge = parseInt(String(stdout || '').trim(), 10);
             if (isNaN(charge) || charge < 0) {
                 if (hwBatteryEl) hwBatteryEl.innerText = 'Rede AC (Desktop)';
@@ -2435,7 +3874,7 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
         }
         `;
 
-        exec(`powershell.exe -NoProfile -Command "${psScript.replace(/\\r?\\n/g, ' ')}"`, (err, stdout) => {
+        runPowerShellEncoded(psScript, (err, stdout) => {
             let data = { isLaptop: false };
             try {
                 if (stdout && stdout.trim()) data = JSON.parse(stdout.trim());
@@ -2514,84 +3953,474 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
     }
     if (btnGenerateBatteryReport) {
         btnGenerateBatteryReport.addEventListener('click', () => {
-            executeIndividualRoutine('battery', 'Relatório Oficial de Bateria', btnGenerateBatteryReport);
-            const reportPath = path.join(projectRoot, 'relatorios', 'battery_report.html');
-            setTimeout(() => {
-                if (fs.existsSync(reportPath)) {
-                    shell.openPath(reportPath);
+            executeIndividualRoutine('battery', 'Relatório Oficial de Bateria', btnGenerateBatteryReport, {
+                onSuccess: () => {
+                    const candidatePaths = [
+                        path.join(projectRoot, 'relatorios', 'battery_report.html'),
+                        path.join(os.homedir(), 'checkup_relatorios', 'battery_report.html')
+                    ];
+                    const existingReport = candidatePaths.find(p => fs.existsSync(p));
+                    if (existingReport) {
+                        shell.openPath(existingReport);
+                    }
                 }
-            }, 3000);
+            });
         });
     }
 
     setTimeout(detectBatteryStatus, 1200);
 
-    function loadScheduledTasks() {
+    // =========================================================
+    // === AGENDAMENTO MENSAL SEGURO (%ProgramData%\CheckUP com ACL Admins + SYSTEM) ===
+    // =========================================================
+    const SCHEDULE_TASK_NAME = 'CheckUP_Windows_Mensal';
+    const LEGACY_SCHEDULE_TASK_NAME = 'ProjetoCheckUP_Automatico';
+    const legacyUserScheduleScript = path.join(os.homedir(), 'checkup_manutencao.ps1');
+
+    const SCHEDULE_DIR_NAME = 'CheckUP';
+    const SCHEDULE_SCRIPT_NAME = 'checkup_manutencao.ps1';
+    const SCHEDULE_LIB_NAME = 'RotinasLimpeza.ps1';
+
+    // Checagem inline (antes de qualquer dot-source): item sem reparse point, dono e todas as ACEs Allow
+    // restritos a SYSTEM (S-1-5-18) e Administrators (S-1-5-32-544).
+    const PS_TRUSTED_ITEM_HELPER = [
+        'function Test-CheckupTrustedItem([string]$P) {',
+        '    try {',
+        '        $it = Get-Item -LiteralPath $P -Force -ErrorAction Stop',
+        '        if ($it.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }',
+        '        $acl = Get-Acl -LiteralPath $P -ErrorAction Stop',
+        "        $trusted = @('S-1-5-18', 'S-1-5-32-544')",
+        '        $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value',
+        '        if ($trusted -notcontains $owner) { return $false }',
+        '        foreach ($r in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {',
+        "            if ($r.AccessControlType -eq 'Allow' -and $trusted -notcontains $r.IdentityReference.Value) { return $false }",
+        '        }',
+        '        return $true',
+        '    } catch { return $false }',
+        '}'
+    ];
+
+    // Conteúdo do script que a tarefa SYSTEM executa (gravado só pelo passo elevado).
+    // Só faz dot-source da cópia protegida de RotinasLimpeza.ps1 se pasta, módulo e o próprio script
+    // estiverem com ACL confiável; senão sai sem fazer nada. Nenhum Remove-Item -Recurse cru.
+    const SCHEDULED_MAINTENANCE_SCRIPT = [
+        "$ErrorActionPreference = 'Continue'",
+        ...PS_TRUSTED_ITEM_HELPER,
+        `$dir = Join-Path $env:ProgramData '${SCHEDULE_DIR_NAME}'`,
+        `$lib = Join-Path $dir '${SCHEDULE_LIB_NAME}'`,
+        'if (-not ((Test-CheckupTrustedItem $dir) -and (Test-CheckupTrustedItem $lib) -and (Test-CheckupTrustedItem $PSCommandPath))) { exit 2 }',
+        '. $lib',
+        "if (-not (Get-Command Test-CheckupSecureDirectory -ErrorAction SilentlyContinue)) { exit 3 }",
+        'if (-not (Test-CheckupSecureDirectory -Path $dir)) { exit 3 }',
+        // Binários do sistema por caminho absoluto (GetSystemDirectory, não o PATH)
+        '$sys32 = [Environment]::GetFolderPath([Environment+SpecialFolder]::System)',
+        "& (Join-Path $sys32 'ipconfig.exe') /flushdns | Out-Null",
+        '$tempStats = New-CheckupCleanStats',
+        "Clear-CheckupDirectorySafe -LiteralPath $env:TEMP -Stats $tempStats -ExcludeNameLike @('*checkup*')",
+        "& (Join-Path $sys32 'sfc.exe') /scannow | Out-Null",
+        "& (Join-Path $sys32 'Dism.exe') /Online /Cleanup-Image /RestoreHealth /NoRestart | Out-Null",
+        'Optimize-Volume -DriveLetter C -ReTrim -ErrorAction SilentlyContinue | Out-Null',
+        // Sem winget: como SYSTEM ele não existe/não funciona (é por usuário); fica na manutenção manual
+        ''
+    ].join('\r\n');
+
+    function removeLegacyUserScheduleScript() {
+        try {
+            if (fs.existsSync(legacyUserScheduleScript)) fs.unlinkSync(legacyUserScheduleScript);
+        } catch (_) {}
+    }
+
+    // Estado real no Agendador: 'present' | 'missing' | 'unknown'
+    function queryScheduledTask() {
+        return new Promise((resolve) => {
+            execFile(SCHTASKS_EXE, ['/query', '/tn', SCHEDULE_TASK_NAME, '/fo', 'CSV', '/nh'], { windowsHide: true, timeout: 15000 }, (err, stdout, stderr) => {
+                const out = `${stdout || ''}\n${stderr || ''}`;
+                if (!err) {
+                    // "\CheckUP_Windows_Mensal","<próxima execução>","<status>"
+                    const m = String(stdout || '').match(/^"([^"]*)","([^"]*)","([^"]*)"/m);
+                    return resolve({ state: 'present', nextRun: m ? m[2] : '', taskStatus: m ? m[3] : '' });
+                }
+                if (/negad|denied/i.test(out)) return resolve({ state: 'unknown' });
+                resolve({ state: 'missing' });
+            });
+        });
+    }
+
+    function readScheduleState() {
+        try {
+            if (!fs.existsSync(scheduleStatePath)) return null;
+            return JSON.parse(fs.readFileSync(scheduleStatePath, 'utf8'));
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function renderScheduleTag(label) {
+        activeSchedulesDiv.innerHTML = `
+            <div class="schedule-tag">
+                <span>🚀 ${escapeHtml(label)}</span>
+                <button class="delete-btn" type="button" title="Cancelar automação">✕</button>
+            </div>
+        `;
+        const delBtn = activeSchedulesDiv.querySelector('.delete-btn');
+        if (delBtn) delBtn.addEventListener('click', () => window.deleteSchedule());
+    }
+
+    // ---------------------------------------------------------
+    // Tarefas antigas inseguras (versões anteriores do CheckUP)
+    // ---------------------------------------------------------
+    // Só nomes fixos (whitelist): nunca vêm de dado externo
+    const KNOWN_CHECKUP_TASK_NAMES = [LEGACY_SCHEDULE_TASK_NAME, SCHEDULE_TASK_NAME];
+    let legacyTaskToastShown = false;
+
+    function decodeXmlEntities(s) {
+        return String(s || '')
+            .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+            .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+            .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+            .replace(/&amp;/g, '&');
+    }
+
+    // XML da tarefa sem elevação: { state: 'present'|'missing'|'unknown', xml }
+    function queryTaskXml(taskName) {
+        return new Promise((resolve) => {
+            execFile(SCHTASKS_EXE, ['/query', '/tn', taskName, '/xml'], { windowsHide: true, timeout: 15000, encoding: 'buffer', maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+                const decode = (buf) => {
+                    if (!buf || !buf.length) return '';
+                    // schtasks pode emitir UTF-16LE (muitos bytes nulos) ou a codepage do console
+                    const zeros = buf.filter(b => b === 0).length;
+                    return zeros > buf.length / 4 ? buf.toString('utf16le') : buf.toString('latin1');
+                };
+                const out = decode(stdout);
+                const errText = `${decode(stderr)}\n${err ? err.message : ''}`;
+                if (!err && /<Task[\s>]/.test(out)) return resolve({ state: 'present', xml: out });
+                if (/negad|denied|0x80070005/i.test(errText)) return resolve({ state: 'unknown', xml: '' });
+                if (err) return resolve({ state: /n.o.*encontr|cannot find|does not exist|0x80070002/i.test(errText) ? 'missing' : 'unknown', xml: '' });
+                resolve({ state: 'unknown', xml: '' });
+            });
+        });
+    }
+
+    function extractTaskCommandLines(xml) {
+        const lines = [];
+        const execRe = /<Exec>([\s\S]*?)<\/Exec>/gi;
+        let m;
+        while ((m = execRe.exec(xml)) !== null) {
+            const cmd = (m[1].match(/<Command>([\s\S]*?)<\/Command>/i) || [])[1] || '';
+            const args = (m[1].match(/<Arguments>([\s\S]*?)<\/Arguments>/i) || [])[1] || '';
+            lines.push(`${decodeXmlEntities(cmd).trim()} ${decodeXmlEntities(args).trim()}`.trim());
+        }
+        return lines;
+    }
+
+    // Comando de versões antigas: aponta para o perfil do usuário, para checkup_manutencao.ps1
+    // fora de %ProgramData%\CheckUP ou para checkup.ps1 / pasta do app (graváveis pelo usuário)
+    function isUnsafeLegacyTaskCommand(commandLine) {
+        const t = String(commandLine || '').toLowerCase().replace(/\//g, '\\');
+        if (!t) return false;
+        const home = os.homedir().toLowerCase();
+        const programData = String(process.env.ProgramData || 'C:\\ProgramData').toLowerCase();
+        const safeScript = `${programData}\\${SCHEDULE_DIR_NAME.toLowerCase()}\\${SCHEDULE_SCRIPT_NAME}`;
+        const safeScriptEnv = `%programdata%\\${SCHEDULE_DIR_NAME.toLowerCase()}\\${SCHEDULE_SCRIPT_NAME}`;
+        if (t.includes('%userprofile%') || t.includes('%homepath%') || (home && t.includes(home))) return true;
+        if (t.includes(SCHEDULE_SCRIPT_NAME) && !t.includes(safeScript) && !t.includes(safeScriptEnv)) return true;
+        if (/(^|[\\"'\s])checkup\.ps1/.test(t)) return true;
+        const appRoot = String(projectRoot || '').toLowerCase();
+        if (appRoot && t.includes(appRoot)) return true;
+        return false;
+    }
+
+    // Lista os nomes de tarefas do CheckUP que devem ser removidas (consulta sem elevação)
+    async function detectUnsafeLegacyTasks() {
+        const flagged = [];
+        for (const name of KNOWN_CHECKUP_TASK_NAMES) {
+            const res = await queryTaskXml(name);
+            if (res.state !== 'present') continue;
+            const cmds = extractTaskCommandLines(res.xml);
+            // A tarefa com o nome legado nunca é criada pela versão atual; a atual também é
+            // marcada para reagendar se o comando não usa o powershell.exe por caminho absoluto
+            if (name === LEGACY_SCHEDULE_TASK_NAME
+                || cmds.some(isUnsafeLegacyTaskCommand)
+                || (name === SCHEDULE_TASK_NAME && !cmds.every(usesAbsolutePowerShellCommand))) {
+                flagged.push(name);
+            }
+        }
+        return flagged;
+    }
+
+    // Comando gerado pela versão atual: "<SystemRoot>\System32\WindowsPowerShell\v1.0\powershell.exe" ...
+    function usesAbsolutePowerShellCommand(commandLine) {
+        const t = String(commandLine || '').trim().replace(/^"/, '').toLowerCase().replace(/\//g, '\\');
+        if (!t) return false;
+        const tail = '\\system32\\windowspowershell\\v1.0\\powershell.exe';
+        const prefixes = [`${SYSTEM_ROOT_DIR.toLowerCase().replace(/\\+$/, '')}${tail}`, `%systemroot%${tail}`, `%windir%${tail}`];
+        return prefixes.some(p => t.startsWith(p) && /^["\s]|^$/.test(t.slice(p.length)));
+    }
+
+    function buildRemoveLegacyTasksScript(names) {
+        const safeNames = names.filter(n => KNOWN_CHECKUP_TASK_NAMES.includes(n));
+        if (safeNames.length === 0) throw new Error('Nenhuma tarefa antiga para remover.');
+        return [
+            "$ErrorActionPreference = 'Continue'",
+            '$fail = 0',
+            `foreach ($n in @(${safeNames.map(psSingleQuote).join(', ')})) {`,
+            "    $d = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\\schtasks.exe') -ArgumentList ('/delete /tn ' + $n + ' /f') -WindowStyle Hidden -Wait -PassThru",
+            '    if ($null -eq $d -or $d.ExitCode -ne 0) { $fail = 40 }',
+            '}',
+            'exit $fail'
+        ].join('\n');
+    }
+
+    function removeLegacyTasks(names) {
+        let argLine;
+        try {
+            argLine = buildElevatedScriptArgLine(buildRemoveLegacyTasksScript(names));
+        } catch (err) {
+            showToast('error', 'Tarefa Antiga', err.message);
+            return;
+        }
+        setAppLockState(true, 'Removendo tarefa antiga...');
+        runElevated(argLine, { timeout: 60000 }).then(({ code }) => {
+            setAppLockState(false);
+            if (code !== 0) {
+                const msg = code === 1223 ? 'Permissão de Administrador recusada no prompt UAC.' : `Não foi possível remover a tarefa antiga (código ${code}).`;
+                showToast('error', 'Tarefa Antiga', msg);
+            } else {
+                showToast('success', 'Tarefa Antiga Removida', 'A tarefa agendada insegura de uma versão anterior foi removida.');
+                if (names.includes(SCHEDULE_TASK_NAME)) {
+                    try { if (fs.existsSync(scheduleStatePath)) fs.unlinkSync(scheduleStatePath); } catch (_) {}
+                }
+            }
+            loadScheduledTasks();
+        });
+    }
+
+    // Aviso não intrusivo na aba Agendamento; nunca eleva sozinho
+    async function renderLegacyTaskNotice() {
         if (!activeSchedulesDiv) return;
-        if (fs.existsSync(scheduleStatePath)) {
-            try {
-                const data = JSON.parse(fs.readFileSync(scheduleStatePath, 'utf8'));
-                activeSchedulesDiv.innerHTML = `
-                    <div class="schedule-tag">
-                        <span>🚀 Todo dia ${data.dia} às ${data.hora}</span>
-                        <button class="delete-btn" onclick="window.deleteSchedule()" title="Cancelar automação">✕</button>
-                    </div>
-                `;
-            } catch(e) { activeSchedulesDiv.innerHTML = `<span class="schedule-empty">Nenhum agendamento ativo.</span>`; }
+        let flagged = [];
+        try { flagged = await detectUnsafeLegacyTasks(); } catch (_) { flagged = []; }
+        const old = activeSchedulesDiv.querySelector('.legacy-task-notice');
+        if (old) old.remove();
+        if (flagged.length === 0) return;
+
+        const notice = document.createElement('div');
+        notice.className = 'schedule-tag legacy-task-notice';
+        notice.innerHTML = `
+            <span>⚠️ Tarefa agendada de versão anterior (insegura ou desatualizada) encontrada (${escapeHtml(flagged.join(', '))}). Remova e agende de novo.</span>
+            <button class="btn-copper" type="button">Remover tarefa antiga</button>
+        `;
+        const btn = notice.querySelector('button');
+        if (btn) btn.addEventListener('click', () => removeLegacyTasks(flagged));
+        activeSchedulesDiv.appendChild(notice);
+
+        if (!legacyTaskToastShown) {
+            legacyTaskToastShown = true;
+            showToast('warning', 'Tarefa Antiga Detectada', 'Uma tarefa agendada de versão anterior é insegura ou usa um comando desatualizado. Remova-a e agende de novo na aba Agendamento.');
+        }
+    }
+
+    async function loadScheduledTasks() {
+        await loadScheduledTasksCore();
+        await renderLegacyTaskNotice();
+    }
+
+    async function loadScheduledTasksCore() {
+        if (!activeSchedulesDiv) return;
+        removeLegacyUserScheduleScript();
+
+        const local = readScheduleState();
+        const real = await queryScheduledTask();
+
+        if (real.state === 'missing') {
+            if (local) {
+                try { fs.unlinkSync(scheduleStatePath); } catch (_) {}
+            }
+            activeSchedulesDiv.innerHTML = `<span class="schedule-empty">Nenhum agendamento ativo.</span>`;
+            return;
+        }
+
+        if (real.state === 'present') {
+            const label = local && local.dia && local.hora
+                ? `Todo dia ${local.dia} às ${local.hora}${real.nextRun ? ` (próxima: ${real.nextRun})` : ''}`
+                : `Agendamento ativo${real.nextRun ? ` — próxima execução: ${real.nextRun}` : ''}`;
+            renderScheduleTag(label);
+            return;
+        }
+
+        // Sem permissão para consultar: usa o JSON local, sinalizando que não foi verificado
+        if (local && local.dia && local.hora) {
+            renderScheduleTag(`Todo dia ${local.dia} às ${local.hora} (não verificado no Agendador)`);
         } else {
             activeSchedulesDiv.innerHTML = `<span class="schedule-empty">Nenhum agendamento ativo.</span>`;
         }
+    }
+
+    // Passo elevado único: remove as tarefas (nova e legada) e o script em %ProgramData%\CheckUP
+    function buildDeleteScheduleScript() {
+        return [
+            "$ErrorActionPreference = 'Continue'",
+            'try {',
+            `    $q = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\\schtasks.exe') -ArgumentList '/query /tn ${SCHEDULE_TASK_NAME}' -WindowStyle Hidden -Wait -PassThru`,
+            '    $code = 0',
+            '    if ($q.ExitCode -eq 0) {',
+            `        $d = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\\schtasks.exe') -ArgumentList '/delete /tn ${SCHEDULE_TASK_NAME} /f' -WindowStyle Hidden -Wait -PassThru`,
+            '        $code = $d.ExitCode',
+            '    }',
+            `    Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\\schtasks.exe') -ArgumentList '/delete /tn ${LEGACY_SCHEDULE_TASK_NAME} /f' -WindowStyle Hidden -Wait | Out-Null`,
+            `    $dir = Join-Path $env:ProgramData '${SCHEDULE_DIR_NAME}'`,
+            `    foreach ($n in @('${SCHEDULE_SCRIPT_NAME}', '${SCHEDULE_LIB_NAME}')) {`,
+            '        $f = Join-Path $dir $n',
+            '        $it = Get-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue',
+            '        # Só arquivos comuns ou links (remove o link, nunca o alvo); sem -Recurse',
+            '        if ($it -and -not $it.PSIsContainer) { [IO.File]::Delete($f) }',
+            '        elseif ($it -and ($it.Attributes -band [IO.FileAttributes]::ReparsePoint)) { [IO.Directory]::Delete($f, $false) }',
+            '    }',
+            '    exit $code',
+            '} catch { exit 30 }'
+        ].join('\n');
+    }
+
+    // Passo elevado único: %ProgramData%\CheckUP via New-CheckupSecureDirectory (ACL SYSTEM + Administrators,
+    // sem icacls /T), cópia protegida de RotinasLimpeza.ps1, script da tarefa (BOM) e tarefa SYSTEM.
+    // Exit: 20 = pasta/arquivos sem ACL confiável; 21 = módulo ausente; 22 = contrato do módulo ausente; 30 = exceção.
+    function buildCreateScheduleScript(day, time, libSourcePath) {
+        if (!/^\d{1,2}$/.test(String(day)) || !/^\d{2}:\d{2}$/.test(String(time))) {
+            throw new Error('Dia ou horário inválido para o agendamento.');
+        }
+        const contentB64 = Buffer.from(SCHEDULED_MAINTENANCE_SCRIPT, 'utf8').toString('base64');
+        return [
+            "$ErrorActionPreference = 'Stop'",
+            '# Fallback caso o módulo dependa dele (o dot-source sobrescreve se o módulo o definir)',
+            'function Test-CheckupAdminPrivilege {',
+            '    $id = [Security.Principal.WindowsIdentity]::GetCurrent()',
+            '    return (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
+            '}',
+            ...PS_TRUSTED_ITEM_HELPER,
+            '# Grava um arquivo novo (apaga o anterior sem seguir links) e fixa o dono em Administrators',
+            'function Write-CheckupProtectedFile([string]$Target, [byte[]]$Bytes) {',
+            '    $old = Get-Item -LiteralPath $Target -Force -ErrorAction SilentlyContinue',
+            '    if ($old) {',
+            '        if ($old.Attributes -band [IO.FileAttributes]::ReparsePoint) {',
+            '            if ($old.PSIsContainer) { [IO.Directory]::Delete($Target, $false) } else { [IO.File]::Delete($Target) }',
+            "        } elseif ($old.PSIsContainer) { throw 'Destino inesperado é um diretório.' }",
+            '        else { [IO.File]::Delete($Target) }',
+            '    }',
+            '    [IO.File]::WriteAllBytes($Target, $Bytes)',
+            '    $a = Get-Acl -LiteralPath $Target',
+            "    $a.SetOwner((New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')))",
+            '    Set-Acl -LiteralPath $Target -AclObject $a',
+            '}',
+            'try {',
+            `    $srcLib = ${psSingleQuote(libSourcePath)}`,
+            '    if (-not (Test-Path -LiteralPath $srcLib -PathType Leaf)) { exit 21 }',
+            '    . $srcLib',
+            "    if (-not (Get-Command New-CheckupSecureDirectory -ErrorAction SilentlyContinue)) { exit 22 }",
+            "    if (-not (Get-Command Test-CheckupSecureDirectory -ErrorAction SilentlyContinue)) { exit 22 }",
+            `    $dir = Join-Path $env:ProgramData '${SCHEDULE_DIR_NAME}'`,
+            '    $null = New-CheckupSecureDirectory -Path $dir',
+            '    if (-not (Test-CheckupSecureDirectory -Path $dir)) { exit 20 }',
+            `    $libDest = Join-Path $dir '${SCHEDULE_LIB_NAME}'`,
+            '    Write-CheckupProtectedFile $libDest ([IO.File]::ReadAllBytes($srcLib))',
+            `    $script = Join-Path $dir '${SCHEDULE_SCRIPT_NAME}'`,
+            `    $content = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${contentB64}'))`,
+            '    $enc = New-Object System.Text.UTF8Encoding($true)',
+            '    [byte[]]$scriptBytes = $enc.GetPreamble() + $enc.GetBytes($content)',
+            '    Write-CheckupProtectedFile $script $scriptBytes',
+            '    # Conferência final antes de registrar a tarefa SYSTEM',
+            '    if (-not (Test-CheckupSecureDirectory -Path $dir)) { exit 20 }',
+            '    if (-not ((Test-CheckupTrustedItem $dir) -and (Test-CheckupTrustedItem $libDest) -and (Test-CheckupTrustedItem $script))) { exit 20 }',
+            `    Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\\schtasks.exe') -ArgumentList '/delete /tn ${LEGACY_SCHEDULE_TASK_NAME} /f' -WindowStyle Hidden -Wait | Out-Null`,
+            "    $psExe = Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'",
+            "    $tr = '\\\"' + $psExe + '\\\" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \\\"' + $script + '\\\"'",
+            `    $argLine = '/create /tn ${SCHEDULE_TASK_NAME} /tr \"' + $tr + '\" /sc MONTHLY /d ${day} /st ${time} /rl HIGHEST /ru SYSTEM /f'`,
+            "    $p = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\\schtasks.exe') -ArgumentList $argLine -WindowStyle Hidden -Wait -PassThru",
+            '    exit $p.ExitCode',
+            '} catch { exit 30 }'
+        ].join('\n');
     }
 
     window.deleteSchedule = () => {
         setAppLockState(true, 'Cancelando automação...');
         setStatus('action', 'Processando Cancelamento', 'Removendo tarefa agendada do Windows...');
 
-        const batContent = `@echo off\nchcp 65001 > nul\nschtasks /delete /tn "CheckUP_Windows_Mensal" /f\n`;
-        const tempBat = path.join(os.tmpdir(), 'DeleteCheckupTask.bat');
-        fs.writeFileSync(tempBat, batContent, 'utf8');
-
-        const command = `powershell.exe -Command "Start-Process cmd.exe -ArgumentList '/c \\"${tempBat}\\"' -Verb RunAs -WindowStyle Hidden -Wait"`;
-        exec(command, (error) => {
-            setStatus('info', 'Automação Cancelada', 'A rotina mensal foi desativada e removida.');
+        let argLine;
+        try {
+            argLine = buildElevatedScriptArgLine(buildDeleteScheduleScript());
+        } catch (err) {
             setAppLockState(false);
-            if (fs.existsSync(scheduleStatePath)) { fs.unlinkSync(scheduleStatePath); }
-            loadScheduledTasks(); 
+            setStatus('error', 'Falha ao Cancelar', err.message);
+            return;
+        }
+
+        runElevated(argLine, { timeout: 60000 }).then(({ code }) => {
+            setAppLockState(false);
+            removeLegacyUserScheduleScript();
+
+            if (code !== 0) {
+                const msg = code === 1223 ? 'Permissão de Administrador recusada no prompt UAC.' : `Erro ao remover o agendamento (código ${code}).`;
+                setStatus('error', 'Falha ao Cancelar', msg);
+                showToast('error', 'Cancelar Automação', msg);
+                loadScheduledTasks();
+                return;
+            }
+
+            setStatus('info', 'Automação Cancelada', 'A rotina mensal foi desativada e removida.');
+            showToast('success', 'Automação Cancelada', 'O agendamento mensal foi removido do Windows.');
+            if (fs.existsSync(scheduleStatePath)) {
+                try { fs.unlinkSync(scheduleStatePath); } catch (_) {}
+            }
+            loadScheduledTasks();
         });
     };
 
     if (btnSchedule) {
         btnSchedule.addEventListener('click', () => {
-            const day = document.getElementById('scheduleDay').value;
-            const time = document.getElementById('scheduleTime').value;
-            if (!time) return;
+            const rawDay = parseInt(document.getElementById('scheduleDay').value, 10);
+            let dayNum = (!isNaN(rawDay) && rawDay >= 1 && rawDay <= 31) ? rawDay : 1;
+            if (dayNum > 28) {
+                // Fevereiro não tem dia 29-31: a tarefa nunca rodaria nesse mês
+                showToast('warning', 'Dia Ajustado', `O dia ${dayNum} não existe em todos os meses. O agendamento usará o dia 28.`);
+                dayNum = 28;
+            }
+            const day = String(dayNum);
+            const rawTime = String(document.getElementById('scheduleTime').value || '').trim();
+            const timeMatch = rawTime.match(/^(\d{2}):(\d{2})$/);
+            if (!timeMatch || Number(timeMatch[1]) > 23 || Number(timeMatch[2]) > 59) return;
+            const time = rawTime;
 
             setAppLockState(true, 'Solicitando permissão UAC...');
             setStatus('action', 'Agendando Tarefa', `Configurando execução para o dia ${day} às ${time}...`);
 
-            const psScriptPath = path.join(os.homedir(), 'checkup_manutencao.ps1');
-            const psScriptContent = [
-                "ipconfig /flushdns | Out-Null",
-                "Remove-Item -Path $env:TEMP\\* -Recurse -Force -ErrorAction SilentlyContinue",
-                "sfc /scannow",
-                "DISM /Online /Cleanup-Image /RestoreHealth",
-                "Optimize-Volume -DriveLetter C -ReTrim",
-                "winget upgrade --all --silent --accept-package-agreements --accept-source-agreements"
-            ].join('\n');
-            fs.writeFileSync(psScriptPath, psScriptContent, 'utf8');
-            
-            const batContent = `@echo off\nchcp 65001 > nul\nschtasks /create /tn "CheckUP_Windows_Mensal" /tr "powershell.exe -ExecutionPolicy Bypass -WindowStyle Hidden -File \\"${psScriptPath}\\"" /sc MONTHLY /d ${day} /st ${time} /rl HIGHEST /ru SYSTEM /f\n`;
-            const tempBat = path.join(os.tmpdir(), 'CreateCheckupTask.bat');
-            fs.writeFileSync(tempBat, batContent, 'utf8');
+            let argLine;
+            try {
+                const libSource = resolveCoreScriptPath(SCHEDULE_LIB_NAME);
+                if (!fs.existsSync(libSource)) throw new Error('Módulo core/RotinasLimpeza.ps1 não encontrado.');
+                argLine = buildElevatedScriptArgLine(buildCreateScheduleScript(day, time, libSource));
+            } catch (err) {
+                setAppLockState(false);
+                setStatus('error', 'Falha no Agendamento', err.message);
+                return;
+            }
 
-            const command = `powershell.exe -Command "Start-Process cmd.exe -ArgumentList '/c \\"${tempBat}\\"' -Verb RunAs -WindowStyle Hidden -Wait"`;
-            exec(command, (error) => {
-                if (error) {
-                    setStatus('error', 'Falha no Agendamento', 'Permissão negada ou erro ao criar a tarefa.');
+            runElevated(argLine, { timeout: 60000 }).then(({ code }) => {
+                removeLegacyUserScheduleScript();
+                if (code !== 0) {
+                    const msg = code === 1223
+                        ? 'Permissão de Administrador recusada no prompt UAC.'
+                        : code === 20
+                            ? 'Não foi possível proteger a pasta %ProgramData%\\CheckUP (ACL). A tarefa não foi criada.'
+                            : (code === 21 || code === 22)
+                                ? 'Módulo RotinasLimpeza.ps1 ausente ou desatualizado. A tarefa não foi criada.'
+                                : `Falha no Agendador de Tarefas (código ${code}).`;
+                    setStatus('error', 'Falha no Agendamento', msg);
+                    showToast('error', 'Agendamento Mensal', msg);
                 } else {
                     setStatus('success', 'Automação Configurada', `Manutenção Geral rodará dia ${day} às ${time} em background.`);
-                    const scheduleData = { dia: day, hora: time };
-                    fs.writeFileSync(scheduleStatePath, JSON.stringify(scheduleData), 'utf8');
+                    showToast('success', 'Agendamento Ativo', `Manutenção agendada para todo dia ${day} às ${time}.`);
+                    try {
+                        fs.writeFileSync(scheduleStatePath, JSON.stringify({ dia: day, hora: time }), 'utf8');
+                    } catch (_) {}
                 }
                 setAppLockState(false);
                 loadScheduledTasks();
@@ -2862,11 +4691,15 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
                     custom: function({ series, seriesIndex, dataPointIndex }) {
                         const item = data[dataPointIndex];
                         const diag = diagnosticsList[dataPointIndex];
-                        const dateFormatted = dates[dataPointIndex];
+                        const dateFormatted = escapeHtml(dates[dataPointIndex]);
                         if (!item) return '';
 
+                        const safeCpu = escapeHtml(item.CPU_Load);
+                        const safeRam = escapeHtml(item.RAM_Usage_Pct);
+                        const safePing = escapeHtml(item.Ping_Avg_ms);
+
                         if (diag.isAlert) {
-                            const reasonsHtml = diag.reasons.map(r => `<div style="color: #fca5a5; font-size: 11px; margin-top: 3px;">• ${r}</div>`).join('');
+                            const reasonsHtml = diag.reasons.map(r => `<div style="color: #fca5a5; font-size: 11px; margin-top: 3px;">• ${escapeHtml(r)}</div>`).join('');
                             return `
                                 <div style="background: rgba(18, 16, 20, 0.96); border: 1px solid rgba(239, 68, 68, 0.4); border-radius: 10px; padding: 12px 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.6); font-family: 'Inter', sans-serif; min-width: 220px; backdrop-filter: blur(10px);">
                                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 5px;">
@@ -2876,9 +4709,9 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
                                     <div style="font-size: 11px; font-weight: 600; color: #f4f4f5; margin-bottom: 4px;">Ocorrências Detectadas:</div>
                                     ${reasonsHtml}
                                     <div style="margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.06); display: flex; justify-content: space-between; font-size: 10px; color: #71717a;">
-                                        <span>CPU: <strong style="color:#d4d4d8">${item.CPU_Load}%</strong></span>
-                                        <span>RAM: <strong style="color:#d4d4d8">${item.RAM_Usage_Pct}%</strong></span>
-                                        <span>Ping: <strong style="color:#d4d4d8">${item.Ping_Avg_ms}ms</strong></span>
+                                        <span>CPU: <strong style="color:#d4d4d8">${safeCpu}%</strong></span>
+                                        <span>RAM: <strong style="color:#d4d4d8">${safeRam}%</strong></span>
+                                        <span>Ping: <strong style="color:#d4d4d8">${safePing}ms</strong></span>
                                     </div>
                                 </div>
                             `;
@@ -2891,9 +4724,9 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
                                     </div>
                                     <div style="font-size: 11px; color: #a7f3d0;">✅ Sistema Saudável (Sem anomalias)</div>
                                     <div style="margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,0.06); display: flex; justify-content: space-between; font-size: 10px; color: #71717a;">
-                                        <span>CPU: <strong style="color:#d4d4d8">${item.CPU_Load}%</strong></span>
-                                        <span>RAM: <strong style="color:#d4d4d8">${item.RAM_Usage_Pct}%</strong></span>
-                                        <span>Ping: <strong style="color:#d4d4d8">${item.Ping_Avg_ms}ms</strong></span>
+                                        <span>CPU: <strong style="color:#d4d4d8">${safeCpu}%</strong></span>
+                                        <span>RAM: <strong style="color:#d4d4d8">${safeRam}%</strong></span>
+                                        <span>Ping: <strong style="color:#d4d4d8">${safePing}ms</strong></span>
                                     </div>
                                 </div>
                             `;
@@ -2919,7 +4752,7 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
 
         } catch (err) {
             if (cpuRamEl) {
-                cpuRamEl.innerHTML = `<p style="color:#fb7185; text-align:center; padding-top:50px;">Erro ao processar dados do histórico: ${err.message}</p>`;
+                cpuRamEl.innerHTML = `<p style="color:#fb7185; text-align:center; padding-top:50px;">Erro ao processar dados do histórico: ${escapeHtml(err.message)}</p>`;
             }
         }
     }
@@ -2938,15 +4771,6 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
         btnRefreshPrograms.addEventListener('click', () => {
             loadInstalledPrograms();
         });
-    }
-
-    function escapeHtml(text) {
-        return String(text || '')
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#039;');
     }
 
     const programIconCache = new Map();
@@ -2989,7 +4813,7 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
             programsCountText.innerText = 'Consultando registro do Windows via PowerShell...';
         }
 
-        const psCommand = 'powershell.exe -NoProfile -Command "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $paths = @(\'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*\', \'HKLM:\\Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*\', \'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*\'); Get-ItemProperty -Path $paths -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and -not $_.SystemComponent -and -not $_.ParentKeyName } | Select-Object @{N=\'Name\';E={$_.DisplayName.Trim()}}, @{N=\'Publisher\';E={if($_.Publisher){$_.Publisher.Trim()}else{\'Desconhecido\'}}}, @{N=\'Version\';E={if($_.DisplayVersion){$_.DisplayVersion.Trim()}else{\'N/A\'}}}, @{N=\'DisplayIcon\';E={$_.DisplayIcon}}, @{N=\'InstallLocation\';E={$_.InstallLocation}}, @{N=\'UninstallString\';E={$_.UninstallString}}, @{N=\'QuietUninstallString\';E={$_.QuietUninstallString}} | Sort-Object Name -Unique | ConvertTo-Json -Compress"';
+        const psCommand = `"${getPowerShellExe()}" ` + '-NoProfile -Command "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $paths = @(\'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*\', \'HKLM:\\Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*\', \'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*\'); Get-ItemProperty -Path $paths -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and -not $_.SystemComponent -and -not $_.ParentKeyName } | Select-Object @{N=\'Name\';E={$_.DisplayName.Trim()}}, @{N=\'Publisher\';E={if($_.Publisher){$_.Publisher.Trim()}else{\'Desconhecido\'}}}, @{N=\'Version\';E={if($_.DisplayVersion){$_.DisplayVersion.Trim()}else{\'N/A\'}}}, @{N=\'DisplayIcon\';E={$_.DisplayIcon}}, @{N=\'InstallLocation\';E={$_.InstallLocation}}, @{N=\'UninstallString\';E={$_.UninstallString}}, @{N=\'QuietUninstallString\';E={$_.QuietUninstallString}}, @{N=\'Hive\';E={if([string]$_.PSPath -like \'*HKEY_CURRENT_USER*\'){\'HKCU\'}else{\'HKLM\'}}} | Sort-Object Name -Unique | ConvertTo-Json -Compress"';
 
         exec(psCommand, { maxBuffer: 1024 * 1024 * 20 }, (error, stdout) => {
             setAppLockState(false);
@@ -3115,38 +4939,154 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
         renderProgramsTable(filtered);
     }
 
+    // ---------------------------------------------------------
+    // Desinstalação: executável e argumentos separados, sem cmd /c
+    // ---------------------------------------------------------
+    const MSI_GUID_RE = /^\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\}$/i;
+
+    function isRegularLocalExe(p, fileExists) {
+        if (typeof p !== 'string' || !p) return false;
+        if (/["\r\n\0]/.test(p)) return false;
+        if (!/^[a-zA-Z]:\\/.test(p) || !path.win32.isAbsolute(p)) return false;
+        if (!/\.exe$/i.test(p)) return false;
+        return fileExists(p);
+    }
+
+    function defaultFileExists(p) {
+        try { return fs.statSync(p).isFile(); } catch (_) { return false; }
+    }
+
+    /**
+     * Separa uma UninstallString do Registro em { exe, args, kind } ou { error }.
+     * - "C:\caminho\x.exe" args  → exe entre aspas iniciais
+     * - C:\caminho com espaço\x.exe args → maior prefixo terminado em .exe que existe
+     * - MsiExec.exe /I{GUID} ou /X{GUID} → msiexec do System32 com /X{GUID} validado
+     * fileExists é injetável para testes.
+     */
+    function splitUninstallCommand(raw, fileExists = defaultFileExists) {
+        const s = String(raw || '').trim();
+        if (!s) return { error: 'vazio' };
+        if (/[\r\n\0]/.test(s)) return { error: 'caracteres de controle' };
+
+        // Caso especial: Windows Installer
+        if (/^"?(?:[a-zA-Z]:\\[^"]*\\)?msiexec(?:\.exe)?"?(?:\s|$)/i.test(s)) {
+            const m = s.match(/^"?(?:[a-zA-Z]:\\[^"]*\\)?msiexec(?:\.exe)?"?\s+\/[IX]\s*(\{[^}\s]+\})\s*$/i);
+            if (!m || !MSI_GUID_RE.test(m[1])) return { error: 'comando MsiExec fora do formato /X{GUID}' };
+            const sysRoot = /^[a-zA-Z]:\\[^"\r\n\0]*$/.test(String(process.env.SystemRoot || '')) ? process.env.SystemRoot : 'C:\\Windows';
+            return { exe: path.win32.join(sysRoot, 'System32', 'msiexec.exe'), args: `/X${m[1].toUpperCase()} /quiet /norestart`, kind: 'msi' };
+        }
+
+        let exe = '';
+        let args = '';
+        if (s.startsWith('"')) {
+            const end = s.indexOf('"', 1);
+            if (end <= 1) return { error: 'aspas sem fechamento' };
+            exe = s.slice(1, end);
+            const rest = s.slice(end + 1);
+            if (rest && !/^\s/.test(rest)) return { error: 'texto colado após as aspas do executável' };
+            args = rest.trim();
+        } else {
+            const lower = s.toLowerCase();
+            const ends = [];
+            let idx = lower.indexOf('.exe');
+            while (idx !== -1) {
+                const after = idx + 4;
+                if (after === s.length || /\s/.test(s[after])) ends.push(after);
+                idx = lower.indexOf('.exe', idx + 1);
+            }
+            // Maior prefixo existente primeiro
+            for (let i = ends.length - 1; i >= 0; i--) {
+                const candidate = s.slice(0, ends[i]);
+                if (isRegularLocalExe(candidate, fileExists)) {
+                    exe = candidate;
+                    args = s.slice(ends[i]).trim();
+                    break;
+                }
+            }
+            if (!exe) return { error: 'executável não identificado com segurança' };
+        }
+
+        if (!isRegularLocalExe(exe, fileExists)) return { error: 'executável inexistente, relativo, de rede ou não .exe' };
+        return { exe, args, kind: 'exe' };
+    }
+
+    // Script PowerShell que roda o desinstalador (sem cmd.exe). Exit 1223 = UAC cancelado.
+    function buildUninstallScript(exe, args, elevate) {
+        const parts = [`-FilePath ${psSingleQuote(exe)}`];
+        if (args) parts.push(`-ArgumentList ${psSingleQuote(args)}`);
+        if (elevate) parts.push('-Verb RunAs');
+        parts.push('-Wait', '-PassThru');
+        return [
+            "$ErrorActionPreference = 'Stop'",
+            'try {',
+            `    $p = Start-Process ${parts.join(' ')}`,
+            '    if ($null -eq $p) { exit 0 }',
+            '    exit $p.ExitCode',
+            '} catch {',
+            '    $e = $_.Exception',
+            '    if ($e.NativeErrorCode -eq 1223) { exit 1223 }',
+            '    if ($e.InnerException -and $e.InnerException.NativeErrorCode -eq 1223) { exit 1223 }',
+            '    exit 1',
+            '}'
+        ].join('\n');
+    }
+
+    // Plano de desinstalação: { exe, args, elevate, source } ou { error }
+    function planUninstall(prog, fileExists = defaultFileExists) {
+        // Entradas de HKCU são graváveis pelo próprio usuário: nunca elevar
+        const elevate = String(prog.Hive || 'HKLM').toUpperCase() !== 'HKCU';
+        const quiet = String(prog.QuietUninstallString || '').trim();
+        const standard = String(prog.UninstallString || '').trim();
+
+        if (quiet) {
+            const r = splitUninstallCommand(quiet, fileExists);
+            if (!r.error) return { exe: r.exe, args: r.args, elevate, source: 'QuietUninstallString' };
+            if (!standard) return { error: `QuietUninstallString recusada (${r.error}).` };
+        }
+        if (standard) {
+            const r = splitUninstallCommand(standard, fileExists);
+            if (r.error) return { error: `UninstallString recusada (${r.error}).` };
+            // Sem flags silenciosas inventadas: o desinstalador mostra a própria interface
+            return { exe: r.exe, args: r.args, elevate, source: 'UninstallString' };
+        }
+        return { error: 'Nenhum comando de desinstalação no Registro.' };
+    }
+
     async function uninstallProgram(prog) {
         if (!prog || !prog.Name) return;
 
-        const safeName = String(prog.Name).replace(/[\r\n]/g, '');
-        const confirmAction = await showConfirm(`Deseja realmente desinstalar "${safeName}"?\n\nO processo será executado silenciosamente via Windows.`, 'Desinstalar Programa', '🗑️');
+        const safeName = String(prog.Name).replace(/[\r\n]/g, '').trim();
+        const plan = planUninstall(prog);
+
+        if (plan.error) {
+            setStatus('warning', 'Desinstalador Recusado', `"${safeName}": ${plan.error}`);
+            await showAlert(`O CheckUP não conseguiu separar com segurança o executável e os argumentos do desinstalador de "${safeName}".\n\nMotivo: ${plan.error}\n\nUse "Configurações > Aplicativos" do Windows para removê-lo.`, 'Desinstalador Recusado', '⚠️');
+            return;
+        }
+
+        const elevText = plan.elevate
+            ? 'Será executado como Administrador (prompt UAC).'
+            : 'Será executado no contexto do seu usuário, sem elevação (entrada de HKCU).';
+        const confirmAction = await showConfirm(
+            `Deseja realmente desinstalar "${safeName}"?\n\nExecutável: ${plan.exe}\nArgumentos: ${plan.args || '(nenhum)'}\n\n${elevText}`,
+            'Desinstalar Programa', '🗑️');
         if (!confirmAction) return;
 
         setAppLockState(true, `Desinstalando "${safeName}"... Por favor, aguarde.`);
         setStatus('action', 'Desinstalação Iniciada', `Removendo "${safeName}" do sistema...`);
 
-        let uninstallCmd = '';
-        if (prog.QuietUninstallString) {
-            uninstallCmd = prog.QuietUninstallString;
-        } else if (prog.UninstallString) {
-            if (/msiexec(\.exe)?/i.test(prog.UninstallString)) {
-                uninstallCmd = prog.UninstallString.replace(/\/I/i, '/X') + ' /quiet /norestart';
-            } else {
-                uninstallCmd = `winget uninstall --name "${safeName.replace(/"/g, '')}" --silent --accept-source-agreements || (${prog.UninstallString} /SILENT /VERYSILENT /quiet /norestart)`;
-            }
-        } else {
-            uninstallCmd = `winget uninstall --name "${safeName.replace(/"/g, '')}" --silent --accept-source-agreements`;
-        }
-
-        // Execução segura via Base64 UTF-16LE, blindada contra escape e injeção de cmd.exe
-        const psScript = `Start-Process cmd.exe -ArgumentList @('/c', ${JSON.stringify(uninstallCmd)}) -Verb RunAs -Wait`;
+        const psScript = buildUninstallScript(plan.exe, plan.args, plan.elevate);
 
         runPowerShellEncoded(psScript, async (error) => {
             setAppLockState(false);
+            const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
+            // 3010/1641 = MSI concluído com reinício pendente
+            const ok = code === 0 || code === 3010 || code === 1641;
 
-            if (error) {
-                setStatus('error', 'Falha na Desinstalação', `Não foi possível desinstalar "${safeName}". Pode requerer permissão elevada.`);
-                await showAlert(`Erro ao tentar desinstalar "${safeName}". Verifique se o programa está em execução ou requer elevação de administrador.`, 'Falha na Desinstalação', '🚨');
+            if (!ok) {
+                const detail = code === 1223 ? 'Permissão de Administrador recusada no prompt UAC.' : `O desinstalador terminou com código ${code}.`;
+                setStatus('error', 'Falha na Desinstalação', `Não foi possível desinstalar "${safeName}". ${detail}`);
+                await showAlert(`Erro ao tentar desinstalar "${safeName}".\n\n${detail}`, 'Falha na Desinstalação', '🚨');
             } else {
                 setStatus('success', 'Desinstalação Concluída', `"${safeName}" foi enviado para desinstalação.`);
                 await showAlert(`"${safeName}" foi desinstalado com sucesso ou o desinstalador foi finalizado.`, 'Desinstalação Concluída', '✅');
@@ -3261,6 +5201,22 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
                 const reportDate = new Date().toLocaleString('pt-BR');
                 const hostName = os.hostname();
                 const userName = os.userInfo().username;
+
+                const healthStatus = data.Saude?.Status || data.Status_Saude || 'DESCONHECIDO';
+                const isHealthyStatus = /SAUD[AÁ]VEL|EXCELENTE/i.test(healthStatus);
+
+                const rawPing = data.Rede?.Ping_Avg ?? data.Ping_Avg_ms;
+                const pingAvgDisplay = (rawPing !== undefined && rawPing !== null && rawPing !== '')
+                    ? (String(rawPing).toLowerCase().includes('ms') ? String(rawPing) : `${rawPing} ms`)
+                    : '--';
+
+                const rawLoss = data.Rede?.Packet_Loss ?? data.Packet_Loss;
+                const packetLossDisplay = (rawLoss !== undefined && rawLoss !== null && rawLoss !== '')
+                    ? (String(rawLoss).includes('%') ? String(rawLoss) : `${rawLoss}%`)
+                    : '0%';
+
+                const dnsDisplay = data.Rede?.DNS || '--';
+                const gatewayDisplay = data.Rede?.Gateway || '--';
 
                 // Montar tabela de discos
                 let disksRowsHtml = '';
@@ -3405,7 +5361,7 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
         <div class="grid">
             <div class="card">
                 <div class="card-header"><span>⚡</span> Visão Geral do Sistema</div>
-                <div class="metric-row"><span class="metric-label">Status de Saúde</span><span class="metric-val"><span class="badge ${data.Status_Saude === 'SISTEMA SAUDÁVEL' ? 'badge-success' : 'badge-danger'}">${escapeHtml(data.Status_Saude || 'Normal')}</span></span></div>
+                <div class="metric-row"><span class="metric-label">Status de Saúde</span><span class="metric-val"><span class="badge ${isHealthyStatus ? 'badge-success' : 'badge-danger'}">${escapeHtml(healthStatus)}</span></span></div>
                 <div class="metric-row"><span class="metric-label">Sistema Operacional</span><span class="metric-val">${escapeHtml(data.Sistema?.OS || '--')}</span></div>
                 <div class="metric-row"><span class="metric-label">Tempo de Atividade (Uptime)</span><span class="metric-val">${escapeHtml(data.Sistema?.Uptime || '--')}</span></div>
                 <div class="metric-row"><span class="metric-label">Carga de CPU no Diagnóstico</span><span class="metric-val">${escapeHtml(data.Processador?.Load || '0')}%</span></div>
@@ -3427,10 +5383,10 @@ Write-MaintStatus 6 "finished" "Todas as etapas foram finalizadas com sucesso!"
                 <div class="card-header"><span>🌐</span> Conectividade & Rede</div>
                 <div class="metric-row"><span class="metric-label">Status da Conexão</span><span class="metric-val"><span class="badge ${data.Rede?.Status === 'Online' ? 'badge-success' : 'badge-danger'}">${escapeHtml(data.Rede?.Status || 'Offline')}</span></span></div>
                 <div class="metric-row"><span class="metric-label">Velocidade de Download</span><span class="metric-val">${escapeHtml(data.Rede?.Velocidade || '--')}</span></div>
-                <div class="metric-row"><span class="metric-label">Latência Média (Ping)</span><span class="metric-val">${escapeHtml(data.Rede?.Ping_Avg || '--')}</span></div>
-                <div class="metric-row"><span class="metric-label">Perda de Pacotes</span><span class="metric-val">${escapeHtml(data.Rede?.Packet_Loss || '0%')}</span></div>
-                <div class="metric-row"><span class="metric-label">DNS Primário</span><span class="metric-val">${escapeHtml(data.Rede?.DNS || '--')}</span></div>
-                <div class="metric-row"><span class="metric-label">Gateway Padrão</span><span class="metric-val">${escapeHtml(data.Rede?.Gateway || '--')}</span></div>
+                <div class="metric-row"><span class="metric-label">Latência Média (Ping)</span><span class="metric-val">${escapeHtml(pingAvgDisplay)}</span></div>
+                <div class="metric-row"><span class="metric-label">Perda de Pacotes</span><span class="metric-val">${escapeHtml(packetLossDisplay)}</span></div>
+                <div class="metric-row"><span class="metric-label">DNS Primário</span><span class="metric-val">${escapeHtml(dnsDisplay)}</span></div>
+                <div class="metric-row"><span class="metric-label">Gateway Padrão</span><span class="metric-val">${escapeHtml(gatewayDisplay)}</span></div>
             </div>
 
             <div class="card">

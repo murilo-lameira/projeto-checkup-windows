@@ -1,12 +1,45 @@
+﻿# Execução ELEVADA (pelo app): -StatusDirName "checkup-<32 hex>" + -StatusReaderSid <SID do usuário>.
+# O processo elevado NÃO lê nem grava no perfil nem na pasta do app: grava dados_atuais.json,
+# historico_registro.json (só o registro novo) e, por último, concluido.json na pasta
+# protegida %SystemRoot%\Temp\<nome> (PastaStatusElevada.ps1). O renderer (não elevado) copia
+# para %USERPROFILE%\checkup_relatorios e mescla o histórico. A pasta é apagada ~3 s depois.
+# Exit 41 = pasta de status recusada (nada foi coletado nem gravado).
+# Sem -StatusDirName: comportamento legado (grava em relatorios\, historico\ e no perfil).
+param(
+    [string]$StatusDirName = "",
+    [string]$StatusReaderSid = ""
+)
+
 $OutputEncoding = [System.Text.Encoding]::UTF8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
+$script:ElevatedOutDir = $null
+if (-not [string]::IsNullOrWhiteSpace($StatusDirName)) {
+    try {
+        $isAdminDiag = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+        if (-not $isAdminDiag) { throw "-StatusDirName só vale para processo elevado" }
+        $statusLib = Join-Path $PSScriptRoot "PastaStatusElevada.ps1"
+        if (-not [IO.File]::Exists($statusLib)) { throw "PastaStatusElevada.ps1 não encontrado" }
+        . $statusLib
+        $script:ElevatedOutDir = New-CheckupElevatedStatusDir -Name $StatusDirName -ReaderSid $StatusReaderSid
+    } catch {
+        [Console]::Out.WriteLine(([PSCustomObject]@{ status = "error"; exitCode = 41; msg = "Pasta de status protegida recusada: $($_.Exception.Message)" } | ConvertTo-Json -Compress))
+        exit 41
+    }
+}
+
+# Daqui até o fim: o finally apaga a pasta protegida (modo elevado) em qualquer saída.
+try {
+
 $reportsDir = "$PSScriptRoot\..\relatorios"
-if (-not (Test-Path $reportsDir)) { New-Item -ItemType Directory -Path $reportsDir | Out-Null }
+if (-not $script:ElevatedOutDir) {
+    try { if (-not (Test-Path $reportsDir)) { New-Item -ItemType Directory -Path $reportsDir -Force -ErrorAction SilentlyContinue | Out-Null } } catch {}
+}
 
 $os = Get-CimInstance Win32_OperatingSystem
 $cs = Get-CimInstance Win32_ComputerSystem
-$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+$cpus = @(Get-CimInstance Win32_Processor)
+$cpu = $cpus | Select-Object -First 1
 $board = Get-CimInstance Win32_BaseBoard | Select-Object -First 1
 
 $computerName = $env:COMPUTERNAME
@@ -87,224 +120,72 @@ if (-not $speeds) { $speeds = $ramModules | Select-Object -ExpandProperty Speed 
 $ramSpeed = ($speeds | Sort-Object -Unique) -join " / "
 if (-not $ramSpeed) { $ramSpeed = "Desconhecida" }
 
-$cpuLoad = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average
+$cpuLoad = ($cpus | Measure-Object -Property LoadPercentage -Average).Average
 if ($null -eq $cpuLoad) { $cpuLoad = 0 }
 
 # =========================================================
-# === CAPTURA DE TEMPERATURA (LIBREHARDWAREMONITORLIB) ===
+# === CAPTURA DE TEMPERATURA 100% NATIVA (WMI/CIM) ========
+# === Regra Inviolável #1: Zero Binários/DLLs de Terceiros =
 # =========================================================
-$libDir = Join-Path $PSScriptRoot "lib"
-$lhmDllPath = Join-Path $libDir "LibreHardwareMonitorLib.dll"
-
-# Fallback se a DLL estiver diretamente na raiz de core
-if (-not (Test-Path $lhmDllPath)) {
-    $fallbackLhm = Join-Path $PSScriptRoot "LibreHardwareMonitorLib.dll"
-    if (Test-Path $fallbackLhm) {
-        $lhmDllPath = $fallbackLhm
-        $libDir = $PSScriptRoot
-    }
-}
-
-# Download automático da biblioteca caso não exista
-if (-not (Test-Path $lhmDllPath)) {
-    try {
-        if (-not (Test-Path $libDir)) { New-Item -ItemType Directory -Path $libDir -Force | Out-Null }
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        $lhmZipPath = Join-Path $libDir "lhm_temp.zip"
-        $lhmTempFolder = Join-Path $libDir "lhm_temp"
-        $lhmUrl = "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/latest/download/LibreHardwareMonitor.zip"
-        Invoke-WebRequest -Uri $lhmUrl -OutFile $lhmZipPath -UseBasicParsing -TimeoutSec 15
-        if (Test-Path $lhmZipPath) {
-            Expand-Archive -Path $lhmZipPath -DestinationPath $lhmTempFolder -Force
-            Get-ChildItem -Path $lhmTempFolder -Include "*.dll", "*.sys" -Recurse | ForEach-Object {
-                Copy-Item -Path $_.FullName -Destination $libDir -Force
-            }
-            Remove-Item -Path $lhmZipPath -Force -ErrorAction SilentlyContinue
-            Remove-Item -Path $lhmTempFolder -Recurse -Force -ErrorAction SilentlyContinue
-        }
-    } catch {}
-}
-
 $cpuTemp = "N/A"
 $diskTempStr = "N/A"
+$script:gpuTempStr = "N/A"
 
-# 1. Carregamento e leitura dos sensores via LibreHardwareMonitorLib
-if (Test-Path $lhmDllPath) {
-    try {
-        # Carregamento absoluto de todas as dependências auxiliares (ex: HidSharp.dll)
-        if (Test-Path $libDir) {
-            Get-ChildItem -Path $libDir -Filter "*.dll" | ForEach-Object {
-                try { [System.Reflection.Assembly]::LoadFrom($_.FullName) | Out-Null } catch {}
-            }
-        }
-        [System.Reflection.Assembly]::LoadFrom((Resolve-Path $lhmDllPath).Path) | Out-Null
-
-        $computer = New-Object LibreHardwareMonitor.Hardware.Computer
-        $computer.IsCpuEnabled = $true
-        $computer.IsStorageEnabled = $true
-        $computer.IsGpuEnabled = $true
-        $computer.IsMotherboardEnabled = $true
-        $computer.Open()
-
-        try {
-            $cpuTempSensors = [System.Collections.Generic.List[object]]::new()
-
-            # Função de varredura recursiva em Hardwares e SubHardwares
-            function Update-And-Collect-Sensors($hw) {
-                $hw.Update()
-                if ($hw.SubHardware) {
-                    foreach ($sub in $hw.SubHardware) {
-                        Update-And-Collect-Sensors $sub
-                    }
-                }
-
-                # Coleta sensores de temperatura da CPU com valores válidos (> 0)
-                if ($hw.HardwareType -eq [LibreHardwareMonitor.Hardware.HardwareType]::Cpu) {
-                    if ($hw.Sensors) {
-                        foreach ($s in $hw.Sensors) {
-                            if ($s.SensorType -eq [LibreHardwareMonitor.Hardware.SensorType]::Temperature -and $null -ne $s.Value -and [double]$s.Value -gt 0) {
-                                $cpuTempSensors.Add($s)
-                            }
-                        }
-                    }
-                }
-
-                # Armazenamento (SSD NVMe, SATA, HD)
-                if ($hw.HardwareType -eq [LibreHardwareMonitor.Hardware.HardwareType]::Storage) {
-                    if ($hw.Sensors) {
-                        foreach ($s in $hw.Sensors) {
-                            if ($s.SensorType -eq [LibreHardwareMonitor.Hardware.SensorType]::Temperature -and $null -ne $s.Value -and [double]$s.Value -gt 0) {
-                                $valC = [math]::Round([double]$s.Value, 1)
-                                if ($script:diskTempStr -eq "N/A" -or $s.Name -like "*Temperature*" -or $s.Name -like "*Composite*") {
-                                    $script:diskTempStr = "$valC °C"
-                                }
-                            }
-                        }
-                    }
-                }
-
-                # GPU (Nvidia, AMD, Intel)
-                if ($hw.HardwareType -in @([LibreHardwareMonitor.Hardware.HardwareType]::GpuNvidia, [LibreHardwareMonitor.Hardware.HardwareType]::GpuAmd, [LibreHardwareMonitor.Hardware.HardwareType]::GpuIntel)) {
-                    if ($hw.Sensors) {
-                        foreach ($s in $hw.Sensors) {
-                            if ($s.SensorType -eq [LibreHardwareMonitor.Hardware.SensorType]::Temperature -and $null -ne $s.Value -and [double]$s.Value -gt 0) {
-                                $valC = [math]::Round([double]$s.Value, 1)
-                                if ($script:gpuTempStr -eq "N/A" -or $s.Name -like "*Core*" -or $s.Name -like "*GPU*") {
-                                    $script:gpuTempStr = "$valC °C"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            foreach ($h in $computer.Hardware) {
-                Update-And-Collect-Sensors $h
-            }
-
-            # Resolução Inteligente da Temperatura da CPU (Universal AMD e Intel)
-            if ($cpuTempSensors.Count -gt 0) {
-                $selectedCpuTemp = $null
-
-                # Prioridade 1: Sensores de Encapsulamento / Gerais
-                $generalPatterns = @(
-                    "*Package*",
-                    "*Tctl*",
-                    "*Tdie*",
-                    "*Core (Tctl/Tdie)*",
-                    "*CPU Total*",
-                    "*Core Max*"
-                )
-
-                foreach ($pattern in $generalPatterns) {
-                    $matched = $cpuTempSensors | Where-Object { $_.Name -like $pattern -and $null -ne $_.Value -and [double]$_.Value -gt 0 } | Select-Object -First 1
-                    if ($matched) {
-                        $selectedCpuTemp = [double]$matched.Value
-                        break
-                    }
-                }
-
-                # Prioridade 2: Sensores por Núcleo (Fallback Intel/AMD: Core #1, Core #2, Core #N)
-                if ($null -eq $selectedCpuTemp) {
-                    $coreSensors = $cpuTempSensors | Where-Object { 
-                        ($_.Name -like "*Core #*" -or $_.Name -match "Core\s*#?\d+") -and $null -ne $_.Value -and [double]$_.Value -gt 0
-                    }
-                    if ($coreSensors -and $coreSensors.Count -gt 0) {
-                        $maxCoreVal = ($coreSensors | Measure-Object -Property Value -Maximum).Maximum
-                        if ($null -ne $maxCoreVal -and [double]$maxCoreVal -gt 0) {
-                            $selectedCpuTemp = [double]$maxCoreVal
-                        }
-                    }
-                }
-
-                # Prioridade 3: Primeiro Sensor Válido (Leitura genérica de temperatura)
-                if ($null -eq $selectedCpuTemp) {
-                    $firstValid = $cpuTempSensors | Where-Object { $null -ne $_.Value -and [double]$_.Value -gt 0 } | Select-Object -First 1
-                    if ($firstValid) {
-                        $selectedCpuTemp = [double]$firstValid.Value
-                    }
-                }
-
-                if ($null -ne $selectedCpuTemp) {
-                    $cpuTemp = "$([math]::Round($selectedCpuTemp, 1)) °C"
-                }
-            }
-        } finally {
-            if ($computer) {
-                $computer.Close()
-            }
-        }
-    } catch {}
-}
-
-# 2. Fallbacks de CPU (MSAcpi e Zonas Térmicas)
-if ($cpuTemp -eq "N/A") {
-    try {
-        $thermal = Get-CimInstance -Namespace root\wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($thermal -and $thermal.CurrentTemperature) {
-            $tempCelsius = [math]::Round(($thermal.CurrentTemperature / 10) - 273.15, 1)
-            if ($tempCelsius -gt 0 -and $tempCelsius -lt 120) { $cpuTemp = "$tempCelsius °C" }
-        }
-    } catch {}
-}
+# 1. Coleta nativa WMI/CIM para CPU (MSAcpi e Zonas Térmicas)
+try {
+    $thermal = Get-CimInstance -Namespace root\wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($thermal -and $thermal.CurrentTemperature) {
+        $tempCelsius = [math]::Round(($thermal.CurrentTemperature / 10) - 273.15, 1)
+        if ($tempCelsius -gt 0 -and $tempCelsius -lt 120) { $cpuTemp = "$tempCelsius °C" }
+    }
+} catch {}
 
 if ($cpuTemp -eq "N/A") {
     try {
         $thermalZones = Get-CimInstance -ClassName Win32_PerfFormattedData_Counters_ThermalZoneInformation -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($thermalZones -and $thermalZones.HighPrecisionTemperature) {
-            $tempCelsius = [math]::Round(($thermalZones.HighPrecisionTemperature / 10.0) - 273.15, 1)
-            if ($tempCelsius -gt 0 -and $tempCelsius -lt 120) { $cpuTemp = "$tempCelsius °C" }
-        }
-    } catch {}
-}
-
-# 3. Fallbacks de Armazenamento (PhysicalDisk e StorageReliabilityCounter)
-if ($diskTempStr -eq "N/A") {
-    try {
-        $physDisksForTemp = Get-PhysicalDisk -ErrorAction SilentlyContinue
-        if ($physDisksForTemp) {
-            foreach ($pd in $physDisksForTemp) {
-                try {
-                    $rel = $pd | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue
-                    if ($rel -and $rel.Temperature -gt 0) {
-                        $diskTempStr = "$($rel.Temperature) °C"
-                        break
-                    }
-                } catch {}
+        if ($thermalZones) {
+            $rawT = if ($thermalZones.HighPrecisionTemperature) { $thermalZones.HighPrecisionTemperature / 10.0 } elseif ($thermalZones.Temperature) { $thermalZones.Temperature / 10.0 } else { $null }
+            if ($rawT) {
+                $tempCelsius = [math]::Round($rawT - 273.15, 1)
+                if ($tempCelsius -gt 0 -and $tempCelsius -lt 120) { $cpuTemp = "$tempCelsius °C" }
             }
         }
     } catch {}
 }
 
+# 2. Coleta nativa para Armazenamento (PhysicalDisk e StorageReliabilityCounter)
+try {
+    $physDisksForTemp = Get-PhysicalDisk -ErrorAction SilentlyContinue
+    if ($physDisksForTemp) {
+        foreach ($pd in $physDisksForTemp) {
+            try {
+                $rel = $pd | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue
+                if ($rel -and $rel.Temperature -and $rel.Temperature -gt 0 -and $rel.Temperature -lt 125) {
+                    $diskTempStr = "$($rel.Temperature) °C"
+                    break
+                }
+            } catch {}
+        }
+    }
+} catch {}
+
 if ($diskTempStr -eq "N/A") {
     try {
         $tempVal = (Get-StorageReliabilityCounter -ErrorAction SilentlyContinue | `
-            Where-Object { $_.Temperature -gt 0 } | Select-Object -ExpandProperty Temperature -First 1)
+            Where-Object { $_.Temperature -and $_.Temperature -gt 0 -and $_.Temperature -lt 125 } | Select-Object -ExpandProperty Temperature -First 1)
         if ($tempVal) { $diskTempStr = "$tempVal °C" }
     } catch {}
 }
 
-$logicalDisks = Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | ForEach-Object {
+# 3. Telemetria nativa WMI/CIM de GPU (com fallback limpo "N/A")
+try {
+    # Consulta a instâncias de contadores WMI nativos sem dependência de executáveis de terceiros
+    $gpuEngine = Get-CimInstance -ClassName Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -ErrorAction SilentlyContinue | Select-Object -First 1
+    # Mantém fallback limpo caso sensores proprietários não estejam expostos via CIM padrão
+} catch {}
+
+$rawLogicalDisks = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3")
+$logicalDisks = $rawLogicalDisks | ForEach-Object {
     $totalGB = [math]::Round($_.Size / 1GB, 2)
     $freeGB = [math]::Round($_.FreeSpace / 1GB, 2)
     $usedGB = [math]::Round($totalGB - $freeGB, 2)
@@ -314,7 +195,8 @@ $logicalDisks = Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | ForEac
 
 $physicalDisks = try { Get-PhysicalDisk -ErrorAction SilentlyContinue } catch { @() }
 
-$gpus = Get-CimInstance Win32_VideoController | ForEach-Object {
+$rawGpus = @(Get-CimInstance Win32_VideoController)
+$gpus = $rawGpus | ForEach-Object {
     $vramGB = "N/A"
     if ($_.AdapterRAM -and $_.AdapterRAM -gt 0) { $vramGB = [math]::Round($_.AdapterRAM / 1GB, 0) }
     if ($_.Name -like "*6650*" -or $_.Name -like "*6700*" -or $_.Name -like "*6800*") { $vramGB = 8 }
@@ -326,6 +208,16 @@ $netStatusText = if ($internetStatus) { "Online" } else { "Offline" }
 $speedText = "N/A"
 $avgLatency = 0
 $loss = 0
+$dnsInfo = "N/A"
+$gw = "N/A"
+
+try {
+    $netCfg = Get-CimInstance Win32_NetworkAdapterConfiguration -Filter "IPEnabled = True" -ErrorAction SilentlyContinue | Where-Object { $_.DefaultIPGateway } | Select-Object -First 1
+    if ($netCfg) {
+        if ($netCfg.DefaultIPGateway) { $gw = [string]$netCfg.DefaultIPGateway[0] }
+        if ($netCfg.DNSServerSearchOrder) { $dnsInfo = ($netCfg.DNSServerSearchOrder | Select-Object -First 2) -join ", " }
+    }
+} catch {}
 
 if ($internetStatus) {
     try {
@@ -393,7 +285,6 @@ $healthIssues = @()
 $healthWarnings = @()
 
 try {
-    $latestHotFix = Get-HotFix -ErrorAction SilentlyContinue | Where-Object InstalledOn | Sort-Object InstalledOn -Descending | Select-Object -First 1
     $latestHotFix = Get-CimInstance -ClassName Win32_QuickFixEngineering -ErrorAction SilentlyContinue | Where-Object InstalledOn | Sort-Object InstalledOn -Descending | Select-Object -First 1
     if (-not $latestHotFix -or ((Get-Date) - [datetime]$latestHotFix.InstalledOn).Days -gt 45) {
         $healthWarnings += "Atualizações do Windows podem estar pendentes. Verifique o Windows Update."
@@ -429,7 +320,9 @@ if ($healthIssues.Count -gt 0) {
 }
 
 $historyDir = "$PSScriptRoot\..\historico"
-if (-not (Test-Path $historyDir)) { New-Item -ItemType Directory -Path $historyDir | Out-Null }
+if (-not $script:ElevatedOutDir) {
+    try { if (-not (Test-Path $historyDir)) { New-Item -ItemType Directory -Path $historyDir -Force -ErrorAction SilentlyContinue | Out-Null } } catch {}
+}
 
 $historyRecord = [PSCustomObject]@{
     DataHora        = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
@@ -448,12 +341,20 @@ $historyRecord = [PSCustomObject]@{
     Status_Saude    = $statusBadgeText
 }
 
+if ($script:ElevatedOutDir) {
+    # Modo elevado: só o registro novo; a mescla com o histórico (últimos 50) é feita pelo renderer
+    try {
+        Write-CheckupElevatedStatusFile -StatusDir $script:ElevatedOutDir -FileName 'historico_registro.json' -Content ($historyRecord | ConvertTo-Json -Depth 5 -Compress)
+    } catch {}
+} else {
 $jsonHistoryPath = "$historyDir\historico_checkup.json"
+$userHistoryPath = Join-Path $env:USERPROFILE "checkup_relatorios\historico_checkup.json"
 $historyList = [System.Collections.Generic.List[PSCustomObject]]::New()
 
-if (Test-Path $jsonHistoryPath) {
+$sourceHistoryPath = if (Test-Path $jsonHistoryPath) { $jsonHistoryPath } elseif (Test-Path $userHistoryPath) { $userHistoryPath } else { $null }
+if ($sourceHistoryPath) {
     try {
-        $loadedData = Get-Content $jsonHistoryPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $loadedData = Get-Content $sourceHistoryPath -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($loadedData) { foreach ($item in $loadedData) { [void]$historyList.Add($item) } }
     } catch {}
 }
@@ -466,13 +367,16 @@ while ($historyList.Count -gt 50) {
 }
 
 $historyJson = $historyList | ConvertTo-Json -Depth 5
-$historyJson | Out-File $jsonHistoryPath -Encoding utf8
 try {
-    $userHistoryPath = Join-Path $env:USERPROFILE "checkup_relatorios\historico_checkup.json"
+    if (-not (Test-Path $historyDir)) { New-Item -ItemType Directory -Path $historyDir -Force -ErrorAction SilentlyContinue | Out-Null }
+    $historyJson | Out-File $jsonHistoryPath -Encoding utf8 -Force
+} catch {}
+try {
     $userRelatoriosDir = Split-Path $userHistoryPath
     if (-not (Test-Path $userRelatoriosDir)) { New-Item -ItemType Directory -Path $userRelatoriosDir -Force | Out-Null }
-    $historyJson | Out-File $userHistoryPath -Encoding utf8
+    $historyJson | Out-File $userHistoryPath -Encoding utf8 -Force
 } catch {}
+}
 
 $discordWebhookUrl = if ($env:CHECKUP_DISCORD_WEBHOOK) { $env:CHECKUP_DISCORD_WEBHOOK } else { "" }
 if ($discordWebhookUrl -ne "" -and $healthIssues.Count -gt 0) {
@@ -486,16 +390,15 @@ foreach ($p in $topProcs) {
     $procArray += [PSCustomObject]@{ Nome = $p.Name; PID = $p.Id; RAM = [math]::Round($p.WorkingSet / 1MB, 1) }
 }
 
-$discos = Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3"
 $diskArray = @()
-foreach ($d in $discos) {
+foreach ($d in $rawLogicalDisks) {
     $livre = [math]::Round($d.FreeSpace / 1GB, 1)
     $total = [math]::Round($d.Size / 1GB, 1)
-    $usoPercent = [math]::Round((($total - $livre) / $total) * 100, 1)
+    $usoPercent = if ($total -gt 0) { [math]::Round((($total - $livre) / $total) * 100, 1) } else { 0 }
     $diskArray += [PSCustomObject]@{ Drive = $d.DeviceID; Uso = "$usoPercent%"; Livre = "$livre GB"; Total = "$total GB" }
 }
 
-$gpuInfo = Get-CimInstance Win32_VideoController | Select-Object -First 1
+$gpuInfo = $rawGpus | Select-Object -First 1
 $gpuDetails = $gpus | Select-Object -First 1
 
 $dashboardPayload = [PSCustomObject]@{
@@ -526,10 +429,15 @@ $dashboardPayload = [PSCustomObject]@{
         Driver = if ($gpuInfo.DriverVersion) { $gpuInfo.DriverVersion } else { "N/A" }
         VRAM = if ($gpuDetails.VRAM) { $gpuDetails.VRAM } else { "N/A" }
         Resolucao = if ($gpuDetails.Resolution) { $gpuDetails.Resolution } else { "N/A" }
+        Temp_C = $script:gpuTempStr
     }
     Rede = [PSCustomObject]@{ 
         Status = $netStatusText
-        Velocidade = $speedText 
+        Velocidade = $speedText
+        Ping_Avg = $avgLatency
+        Packet_Loss = $loss
+        DNS = $dnsInfo
+        Gateway = $gw
     }
     Saude = [PSCustomObject]@{
         Status = $statusBadgeText
@@ -548,10 +456,31 @@ $dashboardPayload = [PSCustomObject]@{
 
 $jsonPath = "$reportsDir\dados_atuais.json"
 $payloadJson = $dashboardPayload | ConvertTo-Json -Depth 5
-$payloadJson | Out-File $jsonPath -Encoding utf8
+if ($script:ElevatedOutDir) {
+    # Modo elevado: só a pasta protegida; concluido.json por último (sinal para o renderer copiar)
+    $diagOk = $true
+    try {
+        Write-CheckupElevatedStatusFile -StatusDir $script:ElevatedOutDir -FileName 'dados_atuais.json' -Content $payloadJson
+    } catch { $diagOk = $false }
+    try {
+        $doneJson = [PSCustomObject]@{ status = $(if ($diagOk) { "done" } else { "error" }); time = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() } | ConvertTo-Json -Compress
+        Write-CheckupElevatedStatusFile -StatusDir $script:ElevatedOutDir -FileName 'concluido.json' -Content $doneJson
+    } catch {}
+} else {
+try {
+    if (-not (Test-Path $reportsDir)) { New-Item -ItemType Directory -Path $reportsDir -Force -ErrorAction SilentlyContinue | Out-Null }
+    $payloadJson | Out-File $jsonPath -Encoding utf8 -Force
+} catch {}
 try {
     $userPayloadPath = Join-Path $env:USERPROFILE "checkup_relatorios\dados_atuais.json"
     $userRelatoriosDir = Split-Path $userPayloadPath
     if (-not (Test-Path $userRelatoriosDir)) { New-Item -ItemType Directory -Path $userRelatoriosDir -Force | Out-Null }
-    $payloadJson | Out-File $userPayloadPath -Encoding utf8
+    $payloadJson | Out-File $userPayloadPath -Encoding utf8 -Force
 } catch {}
+}
+
+} finally {
+    if ($script:ElevatedOutDir) {
+        Remove-CheckupElevatedStatusDir -Path $script:ElevatedOutDir -DelaySeconds 3
+    }
+}

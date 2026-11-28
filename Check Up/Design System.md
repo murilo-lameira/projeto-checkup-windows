@@ -63,8 +63,8 @@ A paleta de cores reflete a telemetria do hardware com contraste cirúrgico e co
 
 O layout do Dashboard adota uma arquitetura em **CSS Grid de 6 colunas fracionárias** (`grid-template-columns: repeat(6, 1fr)`), distribuindo a telemetria em camadas lógicas por densidade de informação:
 
-```
-[ Layout do Dashboard v1.2+ - Telas >= 1440px ]
+```text
+[ Layout do Dashboard v1.3.0 - Telas >= 1440px ]
 ┌──────────────────────────────── 6 Colunas (repeat(6, 1fr)) ────────────────────────────────┐
 │ Linha 1: TELEMETRIA HERO                                                                   │
 │ [ 1. Saúde Hero: span 2 ]   │ [ 2. Live Load: span 2 ]    │ [ 3. Rede & Conexão: span 2 ]  │
@@ -74,7 +74,7 @@ O layout do Dashboard adota uma arquitetura em **CSS Grid de 6 colunas fracioná
 ├─────────────────────────────────┴──────────────────────────────────────────────────────────┤
 │ Linha 3: HARDWARE & SENSORES                                                               │
 │ [ 6. Hardware Detectado & Specs: span 4 ]                 │ [ 7. Sensores Térmicos: span 2]│
-│                                                           │ [ 8. Uptime Atividade: span 2 ]│
+│                                                           │ [ 8. Uptime & Bateria: span 2 ]│
 ├───────────────────────────────────────────────────────────┴────────────────────────────────┤
 │ Linha 4: DRILLDOWN DE TELEMETRIA AVANÇADA                                                  │
 │ [ 9. Consumo de RAM: span 3 ]               │ [ 10. Discos & Partições: span 3 ]           │
@@ -89,8 +89,7 @@ O layout do Dashboard adota uma arquitetura em **CSS Grid de 6 colunas fracioná
    - Cards Operacionais e Hardware (`network-hero-panel`, `deepclean-panel`, `recommendations-panel`, `hardware-panel`, `thermals-uptime-col`): expandem para `span 4`.
    - Cards de detalhamento (`ram-panel`, `disks-panel`): dividem a linha em `span 2`.
 3. **Displays Compactos (`<= 950px` e `<= 768px`):**
-   - Transição automática para `span 1` em coluna única com scroll vertical fluido.
-   - Preservação da regra `min-width: 0` em todos os painéis, impedindo overflow horizontal e esmagamento de tipografia monospaçada.
+   - Transição automática para `span 1` em coluna única com scroll vertical fluido e preservação de `min-width: 0`.
 
 ---
 
@@ -100,23 +99,26 @@ O layout do Dashboard adota uma arquitetura em **CSS Grid de 6 colunas fracioná
 - Gráfico circular vetorial customizado (`#healthScoreCircle`) com cálculo de circunferência (`stroke-dasharray: 264`) e preenchimento dinâmico em Esmeralda (`#10b981`), Âmbar ou Vermelho.
 - Score central em destaque na fonte `Space Grotesk` (`#healthScoreNumber`) com base `/100` em `JetBrains Mono`.
 - Badge de integridade no cabeçalho interno (`#healthBadgeStatus`) exibindo `● Excelente`, `● Atenção` ou `● Crítico`.
-- Título descritivo em Title Case (`#healthStatus`: `Sistema Estável & Seguro`) e subtítulo de eventos (`#healthDetails`: `0 erros críticos detectados nas últimas 48h.`).
-- Rodapé com selo de verificação `Índice de Telemetria Ótimo` (`#healthPillText`) e botão de microação "Reavaliar" (`#btnRetest`) para diagnóstico instantâneo.
+- Título descritivo (`#healthStatus`: `Sistema Estável & Seguro`) e subtítulo de eventos (`#healthDetails`: `0 erros críticos detectados nas últimas 48h.`).
+- Rodapé com selo de verificação `#healthPillText` exibindo `SISTEMA ESTÁVEL` (atualizado dinamicamente para `Integridade do Sistema: Estável / Atenção / Crítico`) e botão de microação "Reavaliar" (`#btnRetest`).
 
-### 2. ⚡ Live Load Sensors (Tempo Real)
-- Gráfico multi-anel radial [[Design System|ApexCharts]] (`#radialChart`) integrado com amostragem dinâmica a cada 1 segundo.
-- 3 mini-cartões embutidos com pontos de status (CPU em Cobre, RAM em Esmeralda e SSD em Ciano), exibindo a temperatura em tempo real do processador (`#valCpuTempBadge`).
+### 2. ⚡ Live Load Sensors, 💡 Recomendações, 📋 Copiar Specs & 🧹 Donut
+- **Live Load Sensors:** Gráfico multi-anel radial [[Design System|ApexCharts]] (`#radialChart`) com amostragem de 1s e 3 mini-cartões (CPU em Cobre com `#valCpuTempBadge`, RAM em Esmeralda e SSD em Ciano).
+- **Recomendações & Copiar Specs:** Cartões com chips de impacto (`+1.4s no Boot`, `Desempenho`, `100% Protegido`), navegação direta para a aba [[Funcionalidades#central-avançada-de-otimização-aba-otimização|Otimização]] e botão `#btnCopySpecs` integrado à Clipboard API.
+- **Grid das 16 Rotinas & Toasts:** Cards modulares (`.opt-individual-panel`) com spinners integrados e notificações flutuantes (`.toast-success`, `.toast-warning`).
 
-### 3. 💡 Painel de Recomendações e Otimizações Sugeridas
-- Lista contextual de cartões inteligentes com ícones vetoriais temáticos, títulos em negrito, chips de impacto (`+1.4s no Boot`, `Desempenho`, `100% Protegido`) e botões de navegação direta (`#btnRecStartup`, `#btnRecEnergy`, `#btnRecShield`) para a aba [[Funcionalidades#central-avançada-de-otimização-aba-otimização|Otimização]].
+## 🏷️ Selos de Risco & Confirmação (Onda 1)
 
-### 4. 📋 Hardware Detectado com "Copiar Specs" One-Click
-- Grid detalhado de componentes com ícones temáticos (`memory`, `developer_board`, `videogame_asset`, `grid_view`, `laptop_windows`, `key`).
-- Botão "Copiar Specs" (`#btnCopySpecs`) com transição de ícone para feedback esmeralda de confirmação e integração com a Clipboard API do Windows.
+Cada rotina de otimização mostra um selo na UI. Os rótulos e ícones vêm de `RISK_LABELS` e `RISK_ICONS` em `src/renderer.js`.
 
-### 5. 🧹 Limpeza Profunda Donut & Purga Segura
-- Visualização em Donut Chart dividindo o espaço em Cache de Aplicativos (`%TEMP%`) e Cache de Sistema (`Windows Temp`).
-- Rodapé com cálculo cumulativo de espaço recuperável e botão de disparo rápido para descarte seguro.
+| Nível | Rótulo | Ícone | Uso | Confirmação |
+| :--- | :--- | :--- | :--- | :--- |
+| `safe` | Seguro | 🛡️ | Só leitura ou reparo nativo do Windows. | Não. |
+| `caution` | Atenção | ⚠️ | Apaga ou altera algo de baixo impacto ou reversível. | Sim (modal com `confirmText`). |
+| `irreversible` | Irreversível | ⛔ | Apaga sem possibilidade de recuperação (`winsxs`, `recyclebin`). | Sim, com aviso explícito. |
+
+- **Modal:** diálogo com título, mensagem do risco e botão de confirmação com nome da ação (`confirm.confirmText` em `ROUTINE_RISK`). Confirmar o estilo final das cores dos selos com o `checkup_ui_ux`.
+- **Estado do app elevado:** botões de rotinas de perfil ficam desativados quando o CheckUP roda como Administrador.
 
 ---
-**Navegação:** Voltar para a [[Home]] | Ver [[Funcionalidades]] | Ver [[Arquitetura]] | Ver [[Manutenção e Scripts]] | Ver [[Squad Multi-Agentes]]
+**Navegação:** Voltar para a [[Home]] | Ver [[Funcionalidades]] | Ver [[Catálogo de Rotinas]] | Ver [[Arquitetura]] | Ver [[Squad Multi-Agentes]]

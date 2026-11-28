@@ -1,98 +1,79 @@
-# 🏗️ Arquitetura do Sistema & Engenharia
+# 🏗️ Arquitetura Técnica do Sistema & Engenharia
 
-O **Projeto CheckUP** é uma aplicação desktop desenvolvida sobre o framework [Electron](https://www.electronjs.org/), integrando uma interface ágil em JavaScript/CSS com comandos nativos do ecossistema Microsoft Windows.
+O **Projeto CheckUP Windows** é uma aplicação desktop desenvolvida sobre o framework [Electron](https://www.electronjs.org/), integrando uma interface reativa em JavaScript/CSS com motores nativos PowerShell, WMI/CIM, COM e P/Invoke Win32 do Microsoft Windows.
 
 ---
 
 ## 🏛️ Camadas da Aplicação
 
-```
-┌────────────────────────────────────────────────────────┐
-│              INTERFACE VISUAL (RENDERER)               │
-│  HTML5 + Dark Glassmorphism + ApexCharts (Offline)     │
-│  src/index.html | src/renderer.js | src/style.css     │
-└──────────────────────────┬─────────────────────────────┘
-                           │ IPC & APIs do Node.js
-┌──────────────────────────▼─────────────────────────────┐
-│                 MAIN PROCESS (ELECTRON)                │
-│  Ciclo de vida, janelas nativas, shell.openPath        │
-│  main.js | package.json (Configuração extraResources) │
-└──────────────────────────┬─────────────────────────────┘
-                           │ child_process (Base64 UTF-16LE)
-┌──────────────────────────▼─────────────────────────────┐
-│               CAMADA DE SISTEMA & POWERSHELL           │
-│  WMI / CIM, Event Viewer, Get-MpComputerStatus         │
-│  Benchmark (.NET FileStream), ReTrim, DISM, SFC, Winget│
-│  core/checkup.ps1 | core/lib/ (LibreHardwareMonitor)   │
-└────────────────────────────────────────────────────────┘
+```text
+┌────────────────────────────────────────────────────────────────┐
+│                  INTERFACE VISUAL (RENDERER)                   │
+│  HTML5 + Obsidian Telemetry (Stitch) + ApexCharts (Offline)    │
+│  src/index.html | src/renderer.js | src/style.css             │
+└──────────────────────────────┬─────────────────────────────────┘
+                               │ IPC & APIs Síncronas do Node.js
+┌──────────────────────────────▼─────────────────────────────────┐
+│                     MAIN PROCESS (ELECTRON)                    │
+│  Ciclo de vida blindado, Single Instance Lock, shell.openPath  │
+│  main.js | package.json (extraResources & build portable)      │
+└──────────────────────────────┬─────────────────────────────────┘
+                               │ child_process (Base64 UTF-16LE)
+┌──────────────────────────────▼─────────────────────────────────┐
+│               CAMADA DE SISTEMA, POWERSHELL & REA              │
+│  CIM Puro (Get-CimInstance), COM, P/Invoke (psapi / ntdll)     │
+│  Benchmark (.NET FileStream), 16 Rotinas Granulares, SFC, DISM │
+│  core/checkup.ps1 | core/ExecutarRotina.ps1 | RotinasLimpeza   │
+└────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## ⚡ Modelo de Telemetria Híbrida (0% CPU)
+## ⚡ Modelo de Telemetria Híbrida (~0% CPU)
 
-Para garantir que o aplicativo permaneça responsivo sem onerar o computador do usuário:
-1. **Telemetria Contínua em Tempo Real (0ms de latência):**
-   - **Cálculo de CPU:** Realizado através do delta de ticks entre amostras de `os.cpus()`, medindo os tempos de *user*, *system* e *idle*.
+1. **Telemetria Contínua em Tempo Real (0ms de latência de processo):**
+   - **Cálculo de CPU:** Delta de ticks entre amostras de `os.cpus()` (*user*, *system* e *idle*).
    - **Memória RAM:** Lida diretamente via `os.totalmem()` e `os.freemem()`.
-   - **Tráfego de Rede:** Coletado em ~30ms usando o comando nativo `netstat -e`, eliminando completamente a inicialização contínua de processos PowerShell em segundo plano.
-2. **Diagnóstico Profundo Sob Demanda:**
-   - Varreduras térmicas (`LibreHardwareMonitorLib.dll`), integridade física S.M.A.R.T. e auditorias de software são disparadas sob demanda pelo usuário, mantendo a CPU em repouso durante a navegação normal.
+   - **Tráfego de Rede:** Coletado em ~30ms usando `netstat -e`, eliminando a criação contínua de subprocessos PowerShell em segundo plano.
+2. **Diagnóstico Profundo & Despachante de 16 Rotinas Sob Demanda:**
+   - Leitura térmica via WMI/CIM (sem DLL de terceiros), S.M.A.R.T., bateria (`Win32_Battery`) e as **16 rotinas de manutenção** (detalhadas em [[Catálogo de Rotinas]]) são acionadas sob demanda via `core/ExecutarRotina.ps1` e `core/RotinasLimpeza.ps1`.
+   - Inclui limpeza de **GPU Shader Cache**, **Delivery Optimization** e **Working Set RAM Trimming** (`psapi!EmptyWorkingSet`) no Modo Eficiência (EcoQoS).
 
 ---
 
-## 🔄 Resiliência de Telemetria & Fallback Nativo (v1.2.0)
-
-Na versão **1.2.0**, o CheckUP adotou o princípio de tolerância total a dados transitórios ausentes, garantindo que o dashboard nunca seja apresentado com valores em branco ou alertas falsos de erro:
+## 🔄 Resiliência de Telemetria & Fallback Nativo (v1.2.0 – v1.3.0)
 
 1. **Resolução Multi-Caminho (`resolveDadosAtuaisJsonPath`):**
-   - O aplicativo portátil e o ambiente de desenvolvimento podem residir em caminhos variados. A resolução varre uma cadeia de diretórios ordenada:
-     - `relatorios/` e `core/relatorios/` no diretório raiz do projeto;
-     - `process.cwd()/relatorios` e diretório do executável (`path.dirname(process.execPath)/relatorios`);
-     - `~/.checkup_relatorios` e `%TEMP%/checkup_relatorios`;
-     - `core/` e raiz da aplicação.
+   - Varre de forma ordenada: `relatorios/`, `core/relatorios/`, `process.cwd()/relatorios`, diretório do executável portátil, `%USERPROFILE%\checkup_relatorios` e `%TEMP%\checkup_relatorios`, garantindo persistência dupla mesmo após limpezas profundas.
 2. **Fallback Nativo Instantâneo (`populateBasicHardwareFallback`):**
-   - Quando nenhum snapshot prévio de diagnóstico estiver disponível em disco, o dashboard entra em modo de **Telemetria Básica Ativa** sem travar a interface:
-     - **Processador:** Mapeado instantaneamente via `os.cpus()` (modelo comercial e contagem de threads).
-     - **Memória RAM:** Capacidade total calculada em GB via `os.totalmem()`.
-     - **Sistema Operacional & Licença:** Identificação de Windows 10 vs 11 por build (`os.release()`) e exibição de licença digital ativa.
-     - **Varredura Rápida de Discos (A-Z):** Consulta direta por letra de drive usando a API nativa síncrona `fs.statfsSync(letter + '\\')`, calculando espaço total, livre e percentual de ocupação, com renderização imediata dos mini-gráficos radiais [[Design System|ApexCharts]].
-     - **Status Heurístico Base:** Inicializa saúde, monitoramento e segurança com cards informativos, sinalizando que a varredura completa do Registro e SMART está a um clique no botão "Diagnóstico".
+   - Garante *Zero Broken State* na primeira execução: mapeia CPU (`os.cpus()`), RAM total (`os.totalmem()`), edição Windows 10/11 (`os.release()`), licença digital e varredura rápida de volumes A–Z via `fs.statfsSync()` com gráficos radiais [[Design System|ApexCharts]].
+3. **Blindagem Portátil Contra Auto-Deleção (`%TEMP%`):**
+   - O executável portátil roda descompactado em `%TEMP%\checkup-windows`. Todas as rotinas de limpeza aplicam obrigatoriamente `-Exclude "*checkup*"` para preservar binários e DLLs em uso.
 
 ---
 
 ## 🚀 Blindagem de Inicialização & Ciclo de Vida (`main.js`)
 
-Para suportar empacotamento portátil (`dist/CheckUP Windows 1.2.0.exe`) e execução em ambientes corporativos ou terminais de IDEs:
-1. **Isolamento de `ELECTRON_RUN_AS_NODE`:** Caso o ambiente (como VS Code ou subshell) injete essa variável de ambiente, o processo reinicia transparentemente uma nova instância desacoplada sem a flag, evitando encerramentos silenciosos.
-2. **Single Instance Lock:** O método `app.requestSingleInstanceLock()` impede a concorrência de múltiplas instâncias do aplicativo. Ao tentar abrir uma segunda cópia, a janela existente é automaticamente restaurada e colocada em foco.
-3. **Log Diagnóstico em `%USERPROFILE%`:** Erros não tratados (`uncaughtException`, `unhandledRejection`) e passos de inicialização são gravados de forma contínua em `~/checkup_app.log`.
-4. **Exibição Garantida da Janela:** A janela é renderizada com `show: false` e ativada no evento `ready-to-show`. Um temporizador de segurança de 1.5s força a exibição caso o evento atrase, eliminando casos onde a janela permaneceria oculta na barra de tarefas.
+1. **Isolamento de `ELECTRON_RUN_AS_NODE`:** Reinicia transparentemente uma instância desacoplada caso terminais ou IDEs injetem a flag.
+2. **Single Instance Lock:** `app.requestSingleInstanceLock()` impede múltiplas cópias concorrentes e foca a janela ativa.
+3. **Log Diagnóstico Persistente:** Registra eventos de ciclo de vida e exceções em `%USERPROFILE%\checkup_app.log`.
+4. **Exibição Garantida da Janela:** Ativação no evento `ready-to-show` com fallback de segurança em `1500ms`.
 
 ---
 
-## 🛡️ Elevação Administrativa (UAC) & Segurança
+## 🛡️ Elevação Administrativa (UAC), Segurança & Offline-First
 
-1. **UAC Assíncrono com Polling em `%TEMP%`:**
-   - O aplicativo abre inicialmente com privilégios normais de usuário.
-   - Quando uma rotina pesada é solicitada (como reparo de arquivos ou manutenção profunda), o Node dispara um processo PowerShell elevado em segundo plano (`Start-Process -Verb RunAs -WindowStyle Hidden`).
-   - O progresso de cada etapa é gravado em um arquivo de estado transitório em `$env:TEMP\checkup_maint_status.json`, monitorado via `setInterval` no frontend a cada 400ms.
-2. **Blindagem contra Injeção de Código:**
-   - Comandos com parâmetros dinâmicos utilizam a flag `-EncodedCommand` com strings codificadas em Base64 UTF-16LE, eliminando riscos de interpretação indevida pelo `cmd.exe`.
-3. **Modernização CIM Total no PowerShell:**
-   - Substituição completa de comandos legados `Get-WmiObject` por `Get-CimInstance` no `core/checkup.ps1` para dados de sistema operacional, discos e controladoras gráficas, proporcionando alta velocidade de consulta e eliminando falhas em builds modernas do Windows 11.
+- **Princípio da Onda 1:** processo elevado não lê nem grava em pasta controlada pelo usuário. Limpeza de perfil roda sem elevação e recusa rodar elevada (exit 6).
+- **Contrato de status:** o renderer sorteia `checkup-<32 hex>` e passa só o nome e o SID do usuário. O processo elevado cria `%SystemRoot%\Temp\<nome>` com ACL (SYSTEM e Administradores: total; usuário: leitura) via `core/PastaStatusElevada.ps1`, e a apaga no fim. Recusa com exit 41 se a pasta já existir ou for reparse point.
+- **Códigos de saída:** 5 = falta de admin; 6 = rotina de perfil com app elevado; 41 = pasta de status recusada; 2 = parâmetros ou itens recusados.
+- **Elevação:** o app é relançado como Administrador só quando uma rotina elevada é pedida (`relaunch-as-admin`). O status volta por essa pasta protegida, não por `%TEMP%` do usuário.
+- **Imunidade a Injeção de Comandos:** Argumentos dinâmicos utilizam `-EncodedCommand` em Base64 UTF-16LE e sanitização estrita.
+- **100% Offline-First:** `src/assets/vendor/apexcharts.min.js` local e exportação de relatórios HTML autocontidos com impressão PDF.
 
 ---
 
-## 📦 Arquitetura Offline-First
-
-- **Zero Dependências de CDNs:** A biblioteca de visualização de dados ApexCharts foi desvinculada de provedores externos e empacotada localmente em `src/assets/vendor/apexcharts.min.js`.
-- **Relatórios Técnicos Autocontidos:** O exportador de relatórios diagnósticos compila todos os estilos CSS e dados em um arquivo HTML único, permitindo visualização ou impressão em PDF em máquinas sem conexão com a internet.
+## 👥 Governança pelos 6 Agentes Oficiais
+A arquitetura é mantida pelo [[Squad Multi-Agentes]] (`checkup_dev`, `checkup_ui_ux`, `checkup_qa`, `checkup_reviewer`, `checkup_doc` e `checkup_rea`), combinando engenharia reversa nativa, auditoria contra `memory.md` e validação sintática (`npm run validate`).
 
 ---
-
-## 👥 Governança por Multi-Agentes
-A manutenção e integridade deste ecossistema são geridas pelo [[Squad Multi-Agentes]], onde cada módulo possui validação prévia de segurança (`checkup_reviewer`) e testes sintáticos automatizados (`checkup_qa`).
-
----
-**Navegação:** Voltar para a [[Home]] | Ver [[Funcionalidades]] | Ver [[Design System]] | Ver [[Manutenção e Scripts]]
+**Navegação:** Voltar para a [[Home]] | Ver [[Catálogo de Rotinas]] | Ver [[Funcionalidades]] | Ver [[Design System]] | Ver [[Manutenção e Scripts]]
