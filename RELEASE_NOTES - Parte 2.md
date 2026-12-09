@@ -2,7 +2,7 @@
 
 # 🚀 CheckUP Windows v1.3.0 - Obsidian Telemetry, 16 Granular Routines & REA Engine
 
-> **Release Date:** 21 de Setembro de 2026  
+> **Release Date:** 21 de Setembro de 2026 (Fases 6 e 7 incorporadas em 13 de Outubro de 2026)  
 > **Target OS:** Windows 10 e Windows 11 (64-bit)  
 > **Build Target:** Portable (.exe autocontido) & Instalador  
 > **Branch:** `feature/stitch-obsidian-telemetry`
@@ -27,7 +27,7 @@ A versão **1.3.0** consolida a reformulação visual **Obsidian Telemetry** (ad
   5. **Reparo de Imagem (`dism`):** `DISM /RestoreHealth` com watchdog de 180 s.
   6. **Winget (`winget`):** `winget upgrade --all`.
   7. **Windows Update (`wupdate`):** limpeza de `SoftwareDistribution` e reinício de `wuauserv`, `cryptSvc` e `bits`.
-  8. **WinSxS (`winsxs`):** `DISM /StartComponentCleanup /ResetBase` e logs WER/CBS.
+  8. **WinSxS (`winsxs`):** `DISM /StartComponentCleanup` (sem `/ResetBase`, para manter a desinstalação de atualizações) e logs WER/CBS.
   9. **Navegadores (`browserclean`):** caches HTTP, Code Cache e GPU Shader Cache de Edge, Chrome, Brave, Opera e Firefox.
   10. **Explorer (`explorerclean`):** `Recent`, Jump Lists e `RunMRU`.
   11. **Miniaturas (`thumbclean`):** renovação de `thumbcache_*.db` e `iconcache_*.db`.
