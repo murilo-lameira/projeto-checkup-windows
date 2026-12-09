@@ -2,7 +2,7 @@
 
 # 📜 Histórico de Sprints & Evolução Arquitetural
 
-Este documento preserva a memória histórica das **Fases 1 a 5** do [[Home|Projeto CheckUP Windows]], mantendo o arquivo `backlog.md` da raiz enxuto e dentro da **Regra das 200 Linhas**.
+Este documento preserva a memória histórica das **Fases 1 a 12** do [[Home|Projeto CheckUP Windows]], mantendo o arquivo `backlog.md` da raiz enxuto e dentro da **Regra das 200 Linhas**.
 
 ---
 
@@ -65,7 +65,7 @@ Este documento preserva a memória histórica das **Fases 1 a 5** do [[Home|Proj
 
 ---
 
-## 🛡️ Sprint Onda 1: Segurança de Elevação (1.4.0 em preparação)
+## 🛡️ Fase 11 - Sprint Onda 1: Segurança de Elevação (concluída na 1.4.0)
 
 - **Princípio:** processo elevado não lê nem grava em pasta controlada pelo usuário. Rotinas de perfil recusam rodar elevadas (exit 6).
 - **Status protegido:** rotinas elevadas gravam em `%SystemRoot%\Temp\checkup-<32hex>`, criada pelo próprio processo (`core/PastaStatusElevada.ps1`).
@@ -73,7 +73,21 @@ Este documento preserva a memória histórica das **Fases 1 a 5** do [[Home|Proj
 - **Agendamento:** tarefa `CheckUP_Windows_Mensal` em `%ProgramData%\CheckUP`; `.bat` e `Instalar_Rotina.ps1` desativados.
 - **Pacote:** `core/lib/` (28 DLLs) removida; Electron 44.11.6; CSP e navegação restrita.
 - **Encoding:** `core/*.ps1` em UTF-8 com BOM e CRLF (PowerShell 5.1).
-- **Revisão:** a Onda 1 levou **4 rodadas de revisão** e foi **fechada pelo revisor** (`checkup_reviewer`). As pendências de baixo risco estão em `backlog.md`, itens (h) a (k).
+- **Revisão:** a Onda 1 levou **4 rodadas de revisão** e foi **fechada pelo revisor** (`checkup_reviewer`). Os itens de baixo risco (h) a (k) foram fechados na 1.4.0.
+
+---
+
+## 🚀 Fase 12 - Versão 1.4.0: Lote 1, Ondas 2 e 3 e correções da revisão
+
+Esta release fecha o backlog de desenvolvimento.
+
+- **Lote 1 (core):** remoção por handle contra corrida; `regclean -Modo applyuser` e `restorereg -Modo user` (HKCU, sem UAC, backup em `%LOCALAPPDATA%`); `-StatusReaderSid` restrito a perfil local; limpeza da pasta de status no `catch`; suíte de testes (`test:core`, `test:main`, coerência estática, smoke do Electron).
+- **Cadeia de confiança:** manifesto SHA-256 do core no build; bootstrap elevado copia e confere o core em `%ProgramData%\CheckUP\core` (exit 42 e 43).
+- **Onda 2 (status e desempenho):** status `done`, `partial` ou `error`; antivírus e Core Isolation reais; saúde "Sem diagnóstico" no lugar do 92 fixo; lote com um UAC e progresso real; cancelamento (exit 8); duplicados com prévia e Lixeira; economia medida; `dns -Modo flush` sem admin; TRIM no volume do sistema; benchmark sem cache. Desempenho: 6 para 3 processos PowerShell na abertura, 0 processos por clique na Otimização, sem `netstat`.
+- **Onda 3 (design e acessibilidade):** foco visível, abas e perfis por teclado, modais com foco preso, `prefers-reduced-motion`, fonte mínima de 11 px, contraste do cinza (`#8f8e96`, 5,0:1), tokens em `:root`, blur da Otimização de 67 para 2, gráficos com `updateSeries`, sidebar em trilho abaixo de 1080 px.
+- **Correções da revisão:** com app elevado, nada é gravado ou aberto no perfil; desinstalação HKCU bloqueada; "Relançar como Administrador" desativado no portátil; encerramento de processo confere nome, hora e PPL pelo mesmo handle; relatório salvo em `%USERPROFILE%\checkup_relatorios`.
+- **Bug antigo corrigido:** `$preview` no lugar de `-Preview` nos duplicados.
+- **Pendências residuais:** ver `backlog.md`, seção "Pendências residuais". O checklist manual com UAC também está em `backlog.md`.
 
 ---
 **Navegação:** ⬅️ Voltar: [[Home]] | Ver [[Releases]] | Ver [[Catálogo de Rotinas]] | Ver [[Funcionalidades]]

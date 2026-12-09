@@ -275,12 +275,212 @@ function Resolve-CheckupCleanTargets {
     return @($current)
 }
 
+# ---------------------------------------------------------------------
+# 0-bis. Remoção por HANDLE (fecha a corrida TOCTOU em C:\Windows\Temp)
+#   Antes: checava o atributo pelo caminho e depois apagava pelo caminho; entre as duas
+#   chamadas um usuário comum podia trocar o item por um link. Agora, para cada item:
+#    1. CreateFileW com FILE_FLAG_OPEN_REPARSE_POINT (abre o PRÓPRIO link, nunca o destino)
+#       e sem FILE_SHARE_DELETE (ninguém renomeia/apaga o item enquanto o handle existe;
+#       uma pasta aberta também impede renomear qualquer ancestral dela);
+#    2. GetFinalPathNameByHandle tem que bater com o caminho esperado (nome longo): se algum
+#       ancestral virou junction antes da abertura, o handle aponta para outro lugar e o item
+#       é recusado (skippedReparse);
+#    3. atributos (reparse/pasta) e dono (GetSecurityInfo) lidos do MESMO handle;
+#    4. exclusão marcada no mesmo handle (FileDispositionInfoEx, com fallback para
+#       FileDispositionInfo); a pasta só sai se estiver vazia. Apagar um link remove só o link.
+#   O que sobra (documentado):
+#    - a enumeração dos filhos é por caminho (DirectoryInfo.GetFileSystemInfos); um filho
+#      trocado no meio só causa recusa no passo 2, nunca exclusão fora do lugar;
+#    - hard link plantado: apagar remove só aquele nome, o arquivo original continua;
+#    - volume sem letra/UNC/subst: o caminho final não bate e o item é recusado (falha fechado);
+#    - se Add-Type não estiver disponível (ex.: Constrained Language Mode), cai no caminho
+#      antigo com nova checagem de atributo imediatamente antes de cada exclusão: a janela
+#      fica de microssegundos, mas não é zero.
+# ---------------------------------------------------------------------
+$script:CheckupSafeFsReady = $null
+
+function Initialize-CheckupSafeFsNative {
+    if ($null -ne $script:CheckupSafeFsReady) { return $script:CheckupSafeFsReady }
+    $ok = $false
+    try {
+        if (-not ('CheckupSafeFs' -as [type])) {
+            Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+public static class CheckupSafeFs {
+    const uint DELETE = 0x00010000, READ_CONTROL = 0x00020000, FILE_READ_ATTRIBUTES = 0x80;
+    const uint SHARE_READ_WRITE = 0x3, OPEN_EXISTING = 3;
+    const uint FLAG_BACKUP_SEMANTICS = 0x02000000, FLAG_OPEN_REPARSE_POINT = 0x00200000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct BY_HANDLE_FILE_INFORMATION {
+        public uint Attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME Created, Accessed, Written;
+        public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetFileInformationByHandle(SafeFileHandle h, out BY_HANDLE_FILE_INFORMATION info);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern uint GetFinalPathNameByHandleW(SafeFileHandle h, StringBuilder buf, uint size, uint flags);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern uint GetLongPathNameW(string shortPath, StringBuilder buf, uint size);
+    [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "SetFileInformationByHandle")]
+    static extern bool SetInfoDword(SafeFileHandle h, int infoClass, ref uint info, uint size);
+    [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "SetFileInformationByHandle")]
+    static extern bool SetInfoByte(SafeFileHandle h, int infoClass, ref byte info, uint size);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern uint GetSecurityInfo(SafeFileHandle h, int objectType, uint info, out IntPtr owner, IntPtr group, IntPtr dacl, IntPtr sacl, out IntPtr sd);
+    [DllImport("kernel32.dll")]
+    static extern IntPtr LocalFree(IntPtr mem);
+
+    static string Win32Path(string path) {
+        if (path.Length >= 240 && !path.StartsWith(@"\\")) return @"\\?\" + path;
+        return path;
+    }
+
+    public static SafeFileHandle Open(string path) {
+        SafeFileHandle h = CreateFileW(Win32Path(path), DELETE | READ_CONTROL | FILE_READ_ATTRIBUTES, SHARE_READ_WRITE,
+            IntPtr.Zero, OPEN_EXISTING, FLAG_BACKUP_SEMANTICS | FLAG_OPEN_REPARSE_POINT, IntPtr.Zero);
+        if (h.IsInvalid) { int e = Marshal.GetLastWin32Error(); h.Dispose(); throw new Win32Exception(e); }
+        return h;
+    }
+
+    public static uint GetAttributes(SafeFileHandle h) {
+        BY_HANDLE_FILE_INFORMATION i;
+        if (!GetFileInformationByHandle(h, out i)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        return i.Attributes;
+    }
+
+    public static long GetSize(SafeFileHandle h) {
+        BY_HANDLE_FILE_INFORMATION i;
+        if (!GetFileInformationByHandle(h, out i)) return 0;
+        return ((long)i.SizeHigh << 32) | i.SizeLow;
+    }
+
+    public static string GetFinalPath(SafeFileHandle h) {
+        StringBuilder sb = new StringBuilder(1024);
+        uint n = GetFinalPathNameByHandleW(h, sb, (uint)sb.Capacity, 0);
+        if (n >= sb.Capacity) { sb = new StringBuilder((int)n + 1); n = GetFinalPathNameByHandleW(h, sb, (uint)sb.Capacity, 0); }
+        if (n == 0 || n >= sb.Capacity) throw new Win32Exception(Marshal.GetLastWin32Error());
+        return sb.ToString();
+    }
+
+    public static string GetLongPath(string path) {
+        StringBuilder sb = new StringBuilder(1024);
+        uint n = GetLongPathNameW(Win32Path(path), sb, (uint)sb.Capacity);
+        if (n >= sb.Capacity) { sb = new StringBuilder((int)n + 1); n = GetLongPathNameW(Win32Path(path), sb, (uint)sb.Capacity); }
+        if (n == 0 || n >= sb.Capacity) return null;
+        string s = sb.ToString();
+        if (s.StartsWith(@"\\?\")) s = s.Substring(4);
+        return s;
+    }
+
+    public static string GetOwnerSid(SafeFileHandle h) {
+        IntPtr owner, sd;
+        uint rc = GetSecurityInfo(h, 1, 1, out owner, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out sd);
+        if (rc != 0) return null;
+        try { return new System.Security.Principal.SecurityIdentifier(owner).Value; }
+        finally { LocalFree(sd); }
+    }
+
+    // Marca exclusão no handle; o item some quando o último handle fechar.
+    public static bool MarkDelete(SafeFileHandle h) {
+        uint flags = 0x1 | 0x10;  // FILE_DISPOSITION_FLAG_DELETE | IGNORE_READONLY_ATTRIBUTE (Win10 1809+)
+        if (SetInfoDword(h, 21, ref flags, 4)) return true;
+        byte del = 1;               // FileDispositionInfo (Windows antigos)
+        return SetInfoByte(h, 4, ref del, 1);
+    }
+}
+'@
+        }
+        $ok = $true
+    } catch {
+        $ok = $false
+    }
+    $script:CheckupSafeFsReady = $ok
+    return $ok
+}
+
+function Test-CheckupFinalPathMatches {
+    # Compara o caminho final do handle (\\?\C:\...) com o caminho esperado, em nome longo.
+    # UNC, volume sem letra ou qualquer divergência => $false (falha fechado).
+    param([string]$FinalPath, [string]$ExpectedPath)
+    if ([string]::IsNullOrEmpty($FinalPath) -or [string]::IsNullOrEmpty($ExpectedPath)) { return $false }
+    $f = $FinalPath
+    if ($f.StartsWith('\\?\')) { $f = $f.Substring(4) }
+    if ($f -notmatch '^[A-Za-z]:\\') { return $false }
+    $exp = Get-CheckupNormalizedPath $ExpectedPath
+    if ($null -eq $exp) { return $false }
+    $long = [CheckupSafeFs]::GetLongPath($exp)
+    if ($long) { $exp = $long }
+    return [string]::Equals($f.TrimEnd('\'), $exp.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Remove-CheckupFsEntryByHandle {
+    # Caminho principal de Remove-CheckupFsEntrySafe (ver bloco 0-bis acima).
+    param([System.IO.FileSystemInfo]$Item, [hashtable]$Stats, [switch]$FilesOnly)
+    $path = $Item.FullName
+    $h = $null
+    try { $h = [CheckupSafeFs]::Open($path) } catch { $Stats.Locked++; return }
+    try {
+        $final = $null
+        try { $final = [CheckupSafeFs]::GetFinalPath($h) } catch { $final = $null }
+        if (-not (Test-CheckupFinalPathMatches -FinalPath $final -ExpectedPath $path)) { $Stats.skippedReparse++; return }
+        $attrs = [CheckupSafeFs]::GetAttributes($h)
+        $isReparse = (($attrs -band 0x400) -ne 0)
+        $isDir = (($attrs -band 0x10) -ne 0)
+
+        if ($isReparse) {
+            # O handle é do próprio link: marcar exclusão remove só o link
+            if ([CheckupSafeFs]::MarkDelete($h)) { $Stats.Links++ } else { $Stats.Locked++ }
+            return
+        }
+        if ($isDir) {
+            if (Test-CheckupProcessElevated) {
+                $ownerSid = [CheckupSafeFs]::GetOwnerSid($h)
+                if (-not ($ownerSid -and ($script:CheckupTrustedOwnerSids -contains $ownerSid))) {
+                    $Stats.skippedUntrusted++
+                    return
+                }
+            }
+            # Enquanto $h estiver aberto (sem FILE_SHARE_DELETE) a pasta não pode ser trocada
+            $children = @()
+            try { $children = @((New-Object System.IO.DirectoryInfo($path)).GetFileSystemInfos()) } catch { $Stats.Locked++; return }
+            foreach ($child in $children) {
+                Remove-CheckupFsEntrySafe -Item $child -Stats $Stats -FilesOnly:$FilesOnly
+            }
+            # Só remove se ficou vazia (o sistema recusa marcar pasta com conteúdo)
+            if (-not $FilesOnly) { $null = [CheckupSafeFs]::MarkDelete($h) }
+            return
+        }
+        $len = [CheckupSafeFs]::GetSize($h)
+        if ([CheckupSafeFs]::MarkDelete($h)) {
+            $Stats.Files++
+            $Stats.Bytes += $len
+        } else {
+            $Stats.Locked++
+        }
+    } catch {
+        $Stats.Locked++
+    } finally {
+        $h.Dispose()
+    }
+}
+
 function Remove-CheckupFsEntrySafe {
     # Quando o processo está elevado:
     #  - recusa qualquer item dentro de um perfil de usuário ($Stats.skippedProfile);
     #  - NÃO desce em subpastas cujo dono não seja SYSTEM/Administrators/TrustedInstaller
     #    (evita corrida de junction plantada por usuário comum, ex.: C:\Windows\Temp).
     #    Essas pastas são puladas inteiras e contadas em $Stats.skippedUntrusted.
+    # Remoção por handle (bloco 0-bis); o caminho antigo abaixo é só fallback sem Add-Type.
     param(
         [System.IO.FileSystemInfo]$Item,
         [hashtable]$Stats,
@@ -291,6 +491,10 @@ function Remove-CheckupFsEntrySafe {
     Initialize-CheckupCleanStats $Stats
     if ((Test-CheckupProcessElevated) -and (Test-CheckupPathInUserProfile -LiteralPath $Item.FullName)) {
         $Stats.skippedProfile++
+        return
+    }
+    if (Initialize-CheckupSafeFsNative) {
+        Remove-CheckupFsEntryByHandle -Item $Item -Stats $Stats -FilesOnly:$FilesOnly
         return
     }
     $isDir = ($Item -is [System.IO.DirectoryInfo])
@@ -329,6 +533,12 @@ function Remove-CheckupFsEntrySafe {
 
     try {
         $len = $Item.Length
+        # Fallback sem handle: rechecagem do atributo imediatamente antes da exclusão
+        if (Test-CheckupFsReparsePoint $Item) {
+            [System.IO.File]::Delete($Item.FullName)
+            $Stats.Links++
+            return
+        }
         Remove-Item -LiteralPath $Item.FullName -Force -ErrorAction Stop
         $Stats.Files++
         $Stats.Bytes += $len
@@ -801,6 +1011,43 @@ function Initialize-CheckupRegBackupDir {
     return (New-CheckupSecureDirectory -Path $script:CheckupRegBackupDir)
 }
 
+# Backups do HKCU (regclean -Modo applyuser): pasta do PRÓPRIO usuário, usada só sem elevação.
+# Pasta separada da antiga %LOCALAPPDATA%\CheckUP\Backups\Registry (legado, nunca restaurado).
+# Não há fronteira de privilégio aqui (quem grava na pasta já pode alterar o próprio HKCU);
+# as checagens (cadeia sem reparse point, SHA-256, whitelist, cabeçalhos) protegem contra
+# arquivo corrompido, trocado ou fora do escopo, e nunca deixam restaurar HKLM.
+function Get-CheckupUserRegBackupDir {
+    $la = $env:LOCALAPPDATA
+    if ([string]::IsNullOrWhiteSpace($la)) { $la = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData) }
+    if ([string]::IsNullOrWhiteSpace($la)) { throw "não foi possível resolver %LOCALAPPDATA%" }
+    return (Join-Path ([System.IO.Path]::GetFullPath($la).TrimEnd('\')) "CheckUP\Backups\RegistryUser")
+}
+
+function Assert-CheckupUserRegBackupDirSafe {
+    # A pasta e todos os ancestrais até a raiz do volume existem e não são reparse points.
+    param([string]$Dir)
+    if (-not (Test-CheckupPathChainSafe -LiteralPath $Dir)) {
+        throw "a pasta de backups do HKCU ('$Dir') ou um ancestral é junction/symlink ou ilegível"
+    }
+    if (-not [System.IO.Directory]::Exists($Dir)) { throw "a pasta de backups do HKCU não é uma pasta" }
+}
+
+function Initialize-CheckupUserRegBackupDir {
+    if (Test-CheckupProcessElevated) { throw "processo elevado não grava backups no perfil do usuário" }
+    $dir = Get-CheckupUserRegBackupDir
+    $la = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetDirectoryName([System.IO.Path]::GetDirectoryName($dir)))
+    if (-not (Test-CheckupPathChainSafe -LiteralPath $la)) { throw "%LOCALAPPDATA% ('$la') ou um ancestral é junction/symlink ou não existe" }
+    # Cria nível a nível conferindo cada um (nunca atravessa link criado no meio)
+    $cur = $la
+    foreach ($part in @("CheckUP", "Backups", "RegistryUser")) {
+        $cur = Join-Path $cur $part
+        if (-not [System.IO.Directory]::Exists($cur)) { $null = [System.IO.Directory]::CreateDirectory($cur) }
+        if (Test-CheckupPathIsReparse $cur) { throw "'$cur' é junction/symlink" }
+    }
+    Assert-CheckupUserRegBackupDirSafe -Dir $dir
+    return $dir
+}
+
 function Get-CheckupFileSha256 {
     param([string]$LiteralPath)
     $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -1061,24 +1308,37 @@ function Invoke-CheckupRegistryCleaner {
         [switch]$DryRun = $true,
 
         # Obrigatório quando -DryRun:$false: resultado de Read-CheckupApprovedRegItems
-        [hashtable]$ApprovedItems = $null
+        [hashtable]$ApprovedItems = $null,
+
+        # Só vale para o apply. Machine = HKLM (elevado, -Modo apply);
+        # User = HKCU (SEM elevação, -Modo applyuser; backup em %LOCALAPPDATA%).
+        [ValidateSet("Machine", "User")]
+        [string]$Hive = "Machine"
     )
 
+    $isUserHive = ($Hive -eq "User")
     if (-not $DryRun) {
         if ($null -eq $ApprovedItems -or $null -eq $ApprovedItems.Items) {
             Write-RoutineLog "error" "Limpeza de Registro recusada: nenhuma lista de itens aprovados foi informada. Nada foi removido." 100 -exitCode 2
             exit 2
         }
-        if (-not (Test-CheckupAdminPrivilege)) {
+        if ($isUserHive) {
+            if (Test-CheckupAdminPrivilege) {
+                Write-RoutineLog "error" "A limpeza do Registro do usuário (HKCU) precisa rodar SEM elevação (não use 'Executar como Administrador'). Nada foi alterado." 100 -requiresNoAdmin $true -exitCode 6
+                exit 6
+            }
+        } elseif (-not (Test-CheckupAdminPrivilege)) {
             Write-RoutineLog "error" "Elevação UAC necessária: a remoção de entradas do Registro (-Modo apply) exige Administrador." 100 -requiresAdmin $true -exitCode 5
             exit 5
         }
     }
 
     $records = [System.Collections.Generic.List[PSCustomObject]]::new()
-    $modeLabel = if ($DryRun) { "Prévia (somente leitura)" } else { "Limpeza" }
+    $modeLabel = if ($DryRun) { "Prévia (somente leitura)" } elseif ($isUserHive) { "Limpeza do HKCU" } else { "Limpeza" }
 
     foreach ($entry in $script:CheckupRegAuditMap) {
+        # Apply do usuário: só audita as chaves do HKCU (as do HKLM nem são abertas)
+        if ($isUserHive -and -not $DryRun -and $entry.Key -notmatch '^HKEY_CURRENT_USER\\') { continue }
         $rk = $null
         try { $rk = Open-CheckupRegistryKey -NativePath $entry.Key } catch { $rk = $null }
         if ($null -eq $rk) { continue }
@@ -1220,12 +1480,21 @@ function Invoke-CheckupRegistryCleaner {
 
     # Chaves com aspas ou quebras de linha não podem ser passadas com segurança ao reg.exe: ficam de fora.
     $skipped = @($records | Where-Object { $_.Key -match '["\r\n]' })
-    # Processo elevado nunca altera o perfil do usuário: o hive HKCU é gravável pelo próprio
-    # usuário sem elevação (inclusive links simbólicos de Registro), então fica de fora do apply.
-    $profileSkipped = @($records | Where-Object { $_.Key -notmatch '["\r\n]' -and $_.Key -match '^HKEY_CURRENT_USER\\' })
-    $toRemove = @($records | Where-Object { $_.Key -notmatch '["\r\n]' -and $_.Key -notmatch '^HKEY_CURRENT_USER\\' })
-    if ($profileSkipped.Count -gt 0) {
-        $selNote += " $($profileSkipped.Count) entrada(s) do HKCU (perfil do usuário) preservada(s): processo elevado não altera o perfil."
+    if ($isUserHive) {
+        # Apply do usuário (sem elevação): só HKCU. HKLM nunca é tocado por este modo.
+        $profileSkipped = @($records | Where-Object { $_.Key -notmatch '["\r\n]' -and $_.Key -notmatch '^HKEY_CURRENT_USER\\' })
+        $toRemove = @($records | Where-Object { $_.Key -notmatch '["\r\n]' -and $_.Key -match '^HKEY_CURRENT_USER\\' })
+        if ($profileSkipped.Count -gt 0) {
+            $selNote += " $($profileSkipped.Count) entrada(s) do HKLM preservada(s): este modo só altera o HKCU."
+        }
+    } else {
+        # Processo elevado nunca altera o perfil do usuário: o hive HKCU é gravável pelo próprio
+        # usuário sem elevação (inclusive links simbólicos de Registro), então fica de fora do apply.
+        $profileSkipped = @($records | Where-Object { $_.Key -notmatch '["\r\n]' -and $_.Key -match '^HKEY_CURRENT_USER\\' })
+        $toRemove = @($records | Where-Object { $_.Key -notmatch '["\r\n]' -and $_.Key -notmatch '^HKEY_CURRENT_USER\\' })
+        if ($profileSkipped.Count -gt 0) {
+            $selNote += " $($profileSkipped.Count) entrada(s) do HKCU (perfil do usuário) preservada(s): processo elevado não altera o perfil."
+        }
     }
     if ($toRemove.Count -eq 0) {
         $ign0 = $ignoredApproved + $skipped.Count + $profileSkipped.Count
@@ -1237,7 +1506,7 @@ function Invoke-CheckupRegistryCleaner {
     Write-RoutineLog "running" "Exportando backup completo das chaves afetadas com reg.exe..." 85
     $backupDir = $null
     try {
-        $backupDir = Initialize-CheckupRegBackupDir
+        $backupDir = if ($isUserHive) { Initialize-CheckupUserRegBackupDir } else { Initialize-CheckupRegBackupDir }
     } catch {
         Write-RoutineLog "error" "Backup do Registro impossível ($($_.Exception.Message)). Nenhuma entrada foi removida." 100 -exitCode 1
         exit 1
@@ -1277,13 +1546,19 @@ function Invoke-CheckupRegistryCleaner {
     $manifestLeaf = "reg_backup_$stamp.json"
     $manifestPath = Join-Path $backupDir $manifestLeaf
     try {
-        $manifest = [PSCustomObject]@{
+        $manifest = [ordered]@{
             format   = "checkup-regbackup"
             version  = 3
             created  = (Get-Date).ToString("o")
             records  = @($toRemove | Select-Object Category, Key, Scope, Name, ValueName, Kind, Value, RegFile)
             regFiles = @($regFiles)
         }
+        if ($isUserHive) {
+            # Backup do HKCU: só restaurável sem elevação e pelo mesmo usuário (SID conferido)
+            $manifest.hive = "HKCU"
+            $manifest.userSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        }
+        $manifest = [PSCustomObject]$manifest
         $manifestJson = $manifest | ConvertTo-Json -Depth 6
         [System.IO.File]::WriteAllText($manifestPath, $manifestJson, (New-Object System.Text.UTF8Encoding($false)))
         if (-not ([System.IO.File]::Exists($manifestPath) -and (New-Object System.IO.FileInfo($manifestPath)).Length -gt 0)) {
@@ -1319,11 +1594,12 @@ function Invoke-CheckupRegistryCleaner {
     }
 
     $ignoredTotal = $ignoredApproved + $skipped.Count + $profileSkipped.Count
-    $resMsg = "Limpeza de Registro concluída: $removed de $total entrada(s) aprovada(s) removida(s); $ignoredTotal ignorada(s). Backup: $manifestLeaf (em ProgramData\CheckUP\Backups\Registry, acesso só de Administradores). $selNote"
+    $where = if ($isUserHive) { "em AppData\Local\CheckUP\Backups\RegistryUser, restaurável sem elevação" } else { "em ProgramData\CheckUP\Backups\Registry, acesso só de Administradores" }
+    $resMsg = "Limpeza de Registro concluída: $removed de $total entrada(s) aprovada(s) removida(s); $ignoredTotal ignorada(s). Backup: $manifestLeaf ($where). $selNote"
     if ($failed -gt 0) { $resMsg += " $failed falharam ao remover." }
     if ($skipped.Count -gt 0) { $resMsg += " $($skipped.Count) ignorada(s) por nome de chave não exportável." }
     $finalStatus = if ($failed -gt 0 -or $skipped.Count -gt 0 -or $profileSkipped.Count -gt 0) { "warning" } else { "done" }
-    Write-RoutineLog $finalStatus $resMsg 100 -itemsAffected $removed -items $preview -count $total -truncated $truncated -itemsIgnored $ignoredTotal
+    Write-RoutineLog $finalStatus $resMsg 100 -itemsAffected $removed -items $preview -count $total -truncated $truncated -itemsIgnored $ignoredTotal -backupFile $manifestLeaf
 }
 Set-Alias -Name Repair-CheckupRegistryIssues -Value Invoke-CheckupRegistryCleaner -ErrorAction SilentlyContinue
 
@@ -1401,7 +1677,17 @@ function Test-CheckupRegFileAllowed {
         [Parameter(Mandatory = $true)][ValidateSet("Key", "Value")][string]$Scope
     )
     $text = [System.IO.File]::ReadAllText($FullPath)
-    $lines = $text -split "`r?`n"
+    return (Test-CheckupRegTextAllowed -Text $text -ExpectedKey $ExpectedKey -Scope $Scope)
+}
+
+function Test-CheckupRegTextAllowed {
+    # Mesmas regras de Test-CheckupRegFileAllowed, sobre o texto já em memória.
+    param(
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Text,
+        [Parameter(Mandatory = $true)][string]$ExpectedKey,
+        [Parameter(Mandatory = $true)][ValidateSet("Key", "Value")][string]$Scope
+    )
+    $lines = $Text -split "`r?`n"
     if ($lines.Count -lt 1 -or $lines[0].Trim([char]0xFEFF).Trim() -ne "Windows Registry Editor Version 5.00") {
         throw "cabeçalho de arquivo .reg inválido"
     }
@@ -1671,6 +1957,198 @@ function Restore-CheckupRegistryBackup {
 }
 Set-Alias -Name Undo-CheckupRegistryCleanup -Value Restore-CheckupRegistryBackup -ErrorAction SilentlyContinue
 
+# ---------------------------------------------------------------------
+# 4c. Restauração do backup do HKCU (restorereg -Modo user), SEM elevação
+#     Só lê %LOCALAPPDATA%\CheckUP\Backups\RegistryUser, só manifesto v3 com hive=HKCU e
+#     userSid = usuário atual, só chaves HKCU das categorias auditadas, .reg com SHA-256 do
+#     manifesto e cabeçalhos conferidos. Nunca restaura HKLM.
+# ---------------------------------------------------------------------
+function Read-CheckupBoundedFileBytes {
+    # Lê o arquivo inteiro (até $MaxBytes) por um único handle; recusa reparse point.
+    param([string]$LiteralPath, [long]$MaxBytes = 8MB)
+    if (Test-CheckupPathIsReparse $LiteralPath) { throw "'$([System.IO.Path]::GetFileName($LiteralPath))' é reparse point ou não existe" }
+    $fs = New-Object System.IO.FileStream($LiteralPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+    try {
+        return (Read-CheckupStreamBytes -Stream $fs -MaxBytes $MaxBytes)
+    } finally { $fs.Dispose() }
+}
+
+function Read-CheckupStreamBytes {
+    param([System.IO.Stream]$Stream, [long]$MaxBytes = 8MB)
+    if ($Stream.Length -gt $MaxBytes) { throw "arquivo grande demais" }
+    $null = $Stream.Seek(0, [System.IO.SeekOrigin]::Begin)
+    $buf = New-Object byte[] ([int]$Stream.Length)
+    $read = 0
+    while ($read -lt $buf.Length) {
+        $n = $Stream.Read($buf, $read, $buf.Length - $read)
+        if ($n -le 0) { throw "leitura incompleta" }
+        $read += $n
+    }
+    return , $buf
+}
+
+function Get-CheckupBytesSha256 {
+    param([byte[]]$Bytes)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return ([System.BitConverter]::ToString($sha.ComputeHash($Bytes)) -replace '-', '').ToLowerInvariant() } finally { $sha.Dispose() }
+}
+
+function ConvertFrom-CheckupRegFileBytes {
+    # Decodifica um .reg (reg.exe exporta UTF-16 LE com BOM; aceita também UTF-8).
+    param([byte[]]$Bytes)
+    $ms = New-Object System.IO.MemoryStream(, $Bytes)
+    $sr = New-Object System.IO.StreamReader($ms, (New-Object System.Text.UTF8Encoding($false)), $true)
+    try { return $sr.ReadToEnd() } finally { $sr.Dispose() }
+}
+
+function Import-CheckupUserRegFile {
+    # Lê o .reg uma vez para a memória, confere SHA-256 e cabeçalhos, grava uma cópia de
+    # trabalho e a mantém aberta (só leitura, sem compartilhar escrita/exclusão) durante o
+    # reg.exe import, conferindo o hash de novo pelo próprio handle: o que o reg.exe lê é
+    # exatamente o que foi validado.
+    param(
+        [Parameter(Mandatory = $true)][string]$Dir,
+        [Parameter(Mandatory = $true)][string]$Leaf,
+        [Parameter(Mandatory = $true)][string]$ExpectedKey,
+        [Parameter(Mandatory = $true)][ValidateSet("Key", "Value")][string]$Scope,
+        [Parameter(Mandatory = $true)][string]$ExpectedSha256
+    )
+    if ($Leaf -cnotmatch '^reg_backup_[A-Za-z0-9_]+\.reg$') { throw "nome de arquivo .reg não reconhecido ($Leaf)" }
+    if ($ExpectedSha256 -notmatch '^[0-9a-fA-F]{64}$') { throw "manifesto sem SHA256 válido para '$Leaf'" }
+    if ($ExpectedKey -notmatch '^HKEY_CURRENT_USER\\') { throw "restauração sem elevação só aceita chaves do HKCU" }
+    $bytes = Read-CheckupBoundedFileBytes -LiteralPath (Join-Path $Dir $Leaf)
+    if ((Get-CheckupBytesSha256 $bytes) -ne $ExpectedSha256.ToLowerInvariant()) { throw "SHA256 de '$Leaf' não confere com o manifesto (arquivo alterado após o backup)" }
+    $null = Test-CheckupRegTextAllowed -Text (ConvertFrom-CheckupRegFileBytes $bytes) -ExpectedKey $ExpectedKey -Scope $Scope
+
+    $stage = Join-Path $Dir ("restore_tmp_" + [guid]::NewGuid().ToString("N") + ".reg")
+    $pin = $null
+    try {
+        $w = New-Object System.IO.FileStream($stage, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        try { $w.Write($bytes, 0, $bytes.Length) } finally { $w.Dispose() }
+        $pin = New-Object System.IO.FileStream($stage, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+        if (Test-CheckupPathIsReparse $stage) { throw "a cópia de trabalho virou um reparse point" }
+        $again = Read-CheckupStreamBytes -Stream $pin
+        if ((Get-CheckupBytesSha256 $again) -ne $ExpectedSha256.ToLowerInvariant()) { throw "a cópia de trabalho foi alterada antes da importação" }
+        $regExe = Join-Path $env:SystemRoot "System32\reg.exe"
+        $viewArg = if ([Environment]::Is64BitOperatingSystem) { "/reg:64" } else { "/reg:32" }
+        $null = & $regExe import $stage $viewArg 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "reg.exe import retornou código $LASTEXITCODE" }
+    } finally {
+        if ($null -ne $pin) { $pin.Dispose() }
+        try { if ([System.IO.File]::Exists($stage) -and -not (Test-CheckupPathIsReparse $stage)) { [System.IO.File]::Delete($stage) } } catch {}
+    }
+}
+
+function Restore-CheckupUserRegistryBackup {
+    [CmdletBinding()]
+    param([string]$BackupName = "")
+
+    if (Test-CheckupProcessElevated) {
+        Write-RoutineLog "error" "A restauração do backup do HKCU precisa rodar SEM elevação (processo elevado não lê nem grava no perfil do usuário). Nenhuma chave foi alterada." 100 -requiresNoAdmin $true -exitCode 6
+        exit 6
+    }
+    if (-not [string]::IsNullOrWhiteSpace($BackupName) -and $BackupName -cnotmatch '^reg_backup_[A-Za-z0-9_]+\.json$') {
+        Write-RoutineLog "error" "Nome de backup recusado: use só o nome do manifesto (reg_backup_<data>.json). Nenhuma chave foi alterada." 100 -exitCode 2
+        exit 2
+    }
+    $dir = $null
+    try { $dir = Get-CheckupUserRegBackupDir } catch {
+        Write-RoutineLog "error" "Restauração recusada: $($_.Exception.Message)." 100 -exitCode 1
+        exit 1
+    }
+    if ($null -eq (Get-CheckupPathAttributes $dir)) {
+        Write-RoutineLog "done" "Nenhum backup do Registro do usuário (HKCU) encontrado em AppData\Local\CheckUP\Backups\RegistryUser." 100
+        return
+    }
+    try { Assert-CheckupUserRegBackupDirSafe -Dir $dir } catch {
+        Write-RoutineLog "error" "Restauração recusada: $($_.Exception.Message). Nenhuma chave foi alterada." 100 -exitCode 1
+        exit 1
+    }
+
+    if ([string]::IsNullOrWhiteSpace($BackupName)) {
+        $latest = @([System.IO.DirectoryInfo]::new($dir).GetFiles("reg_backup_*.json") |
+            Where-Object { $_.Name -cmatch '^reg_backup_[A-Za-z0-9_]+\.json$' -and -not (Test-CheckupFsReparsePoint $_) } |
+            Sort-Object -Property LastWriteTimeUtc -Descending | Select-Object -First 1)
+        if ($latest.Count -eq 0) {
+            Write-RoutineLog "done" "Nenhum manifesto reg_backup_*.json do HKCU encontrado. Nenhuma chave foi alterada." 100
+            return
+        }
+        $BackupName = $latest[0].Name
+    }
+
+    Write-RoutineLog "running" "Lendo backup do HKCU: $BackupName..." 20
+    $parsed = $null
+    try {
+        $bytes = Read-CheckupBoundedFileBytes -LiteralPath (Join-Path $dir $BackupName)
+        $parsed = (New-Object System.Text.UTF8Encoding($false, $true)).GetString($bytes).TrimStart([char]0xFEFF) | ConvertFrom-Json -ErrorAction Stop
+        if ($null -eq $parsed -or $parsed -is [array]) { throw "o manifesto precisa ser um objeto" }
+        if ([string]$parsed.format -ne "checkup-regbackup" -or [int]$parsed.version -ne 3) { throw "manifesto fora do formato checkup-regbackup v3" }
+        if ([string]$parsed.hive -ne "HKCU") { throw "o manifesto não é de um backup do HKCU" }
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        if (-not [string]::Equals([string]$parsed.userSid, $me, [StringComparison]::OrdinalIgnoreCase)) { throw "o backup pertence a outro usuário" }
+    } catch {
+        Write-RoutineLog "error" "Backup do HKCU recusado ($BackupName): $($_.Exception.Message). Nenhuma chave foi alterada." 100 -exitCode 1
+        exit 1
+    }
+
+    $records = @($parsed.records | Where-Object { $null -ne $_ })
+    if ($records.Count -eq 0) {
+        Write-RoutineLog "done" "O backup $BackupName está vazio. Nenhuma chave restaurada." 100
+        return
+    }
+    $regFileIndex = @{}
+    foreach ($rf in @($parsed.regFiles)) {
+        if ($rf -and $rf.file) { $regFileIndex[([string]$rf.file).ToLowerInvariant()] = $rf }
+    }
+
+    Write-RoutineLog "running" "Restaurando chaves e valores do HKCU (whitelist das categorias auditadas)..." 50
+    $restored = 0; $failed = 0; $rejected = 0
+    $importedFiles = @{}
+    foreach ($rec in $records) {
+        try {
+            $key = [string]$rec.Key
+            $scope = [string]$rec.Scope
+            $category = [string]$rec.Category
+            if ($key -notmatch '^HKEY_CURRENT_USER\\' -or $scope -notin @("Key", "Value") -or
+                -not (Test-CheckupRegKeyAllowed -Category $category -Key $key -Scope $scope)) {
+                $rejected++
+                continue
+            }
+            if ($scope -eq "Key") {
+                $leaf = [string]$rec.RegFile
+                if ([string]::IsNullOrWhiteSpace($leaf)) { throw "registro sem arquivo .reg associado" }
+                if (-not $importedFiles.ContainsKey($leaf)) {
+                    $rf = $regFileIndex[$leaf.ToLowerInvariant()]
+                    if ($null -eq $rf) { throw "manifesto sem entrada para '$leaf'" }
+                    if (-not ([string]$rf.key -ieq $key)) { throw "o arquivo '$leaf' pertence a outra chave no manifesto" }
+                    Import-CheckupUserRegFile -Dir $dir -Leaf $leaf -ExpectedKey $key -Scope "Key" -ExpectedSha256 ([string]$rf.sha256)
+                    $importedFiles[$leaf] = $true
+                }
+                $restored++
+                continue
+            }
+            $runtimeValue = ConvertTo-CheckupRegRuntimeValue $rec.Value ([string]$rec.Kind)
+            $rk = Open-CheckupRegistryKey -NativePath $key -Create
+            if ($null -eq $rk) { throw "não foi possível abrir/criar a chave" }
+            try { $rk.SetValue([string]$rec.ValueName, $runtimeValue, [Microsoft.Win32.RegistryValueKind]([string]$rec.Kind)) } finally { $rk.Dispose() }
+            $restored++
+        } catch {
+            $failed++
+        }
+    }
+
+    $logMsg = "Restauração do HKCU a partir de $($BackupName): $restored item(ns) restaurado(s)"
+    if ($failed -gt 0) { $logMsg += ", $failed falha(s)" }
+    if ($rejected -gt 0) { $logMsg += ", $rejected recusado(s) (fora do HKCU ou das categorias auditadas)" }
+    $logMsg += "."
+    if ($restored -eq 0 -and ($failed -gt 0 -or $rejected -gt 0)) {
+        Write-RoutineLog "error" $logMsg 100 -itemsAffected 0 -exitCode 1 -backupFile $BackupName
+        exit 1
+    }
+    $st = if ($failed -gt 0 -or $rejected -gt 0) { "warning" } else { "done" }
+    Write-RoutineLog $st $logMsg 100 -itemsAffected $restored -backupFile $BackupName
+}
+
 
 
 # ---------------------------------------------------------------------
@@ -1704,9 +2182,38 @@ function Get-CheckupRecycleBinTelemetry {
 }
 
 
+function Get-CheckupRecycleBinItemCount {
+    # Itens na Lixeira do usuário (Shell.Application, pasta 10). -1 se não der para ler.
+    try {
+        $shell = New-Object -ComObject Shell.Application
+        return [int]$shell.Namespace(10).Items().Count
+    } catch {
+        return -1
+    }
+}
+
+
 # ---------------------------------------------------------------------
-# 6. Localizador de Arquivos Duplicados (Fast 3-Stage Pipeline)
+# 6. Localizador de Arquivos Duplicados (escanear -> listar -> confirmar)
+#    Estágios: tamanho igual -> cabeçalho (8 KB) igual -> SHA-256 completo igual.
+#    A varredura só lê e devolve a prévia (items, agrupados por SHA-256). A remoção
+#    (Remove-CheckupApprovedDuplicates) só age sobre os itens aprovados na prévia.
 # ---------------------------------------------------------------------
+$script:CheckupDupMaxPreview = 2000
+
+function Get-CheckupFileSha256Hex {
+    param([string]$LiteralPath)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $fs = $null
+    try {
+        $fs = New-Object IO.FileStream($LiteralPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+        return (-join ($sha.ComputeHash($fs) | ForEach-Object { $_.ToString('x2') }))
+    } finally {
+        if ($fs) { $fs.Dispose() }
+        $sha.Dispose()
+    }
+}
+
 function Find-CheckupDuplicateFiles {
     [CmdletBinding()]
     param(
@@ -1717,27 +2224,33 @@ function Find-CheckupDuplicateFiles {
         [long]$MinSizeBytes = 10240, # Ignora arquivos menores que 10KB
 
         [Parameter(Mandatory = $false)]
-        [string[]]$ExcludeExtensions = @(".sys", ".dll", ".exe", ".ini", ".dat")
+        [string[]]$ExcludeExtensions = @(".sys", ".dll", ".exe", ".ini", ".dat"),
+
+        # Mantido por compatibilidade: a varredura sempre devolve a prévia
+        [switch]$Preview
     )
 
     Assert-CheckupProfileRoutineNotElevated "A busca de duplicados"
-    if (-not $SearchPath -or (-not (Test-Path -LiteralPath $SearchPath))) {
+    if (-not $SearchPath -or (-not (Test-Path -LiteralPath $SearchPath -PathType Container))) {
         $SearchPath = Join-Path $env:USERPROFILE "Downloads"
+    }
+    if (-not (Test-CheckupPathChainSafe $SearchPath)) {
+        Write-RoutineLog "error" "A pasta '$SearchPath' não existe ou tem junction/symlink no caminho; nada foi verificado." 100 -items @() -count 0 -exitCode 1
+        exit 1
     }
 
     Write-RoutineLog "running" "Estágio 1: Mapeando tamanhos de arquivos em '$SearchPath'..." 20
 
-    $files = Get-ChildItem -LiteralPath $SearchPath -Recurse -File -ErrorAction SilentlyContinue
+    $files = Get-ChildItem -LiteralPath $SearchPath -Recurse -File -Force -ErrorAction SilentlyContinue |
+        Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0 }
     $sizeGroups = @{}
 
     foreach ($fi in $files) {
         try {
             $ext = $fi.Extension.ToLower()
             if ($ExcludeExtensions -contains $ext) { continue }
-
             $len = $fi.Length
             if ($len -lt $MinSizeBytes) { continue }
-
             if (-not $sizeGroups.ContainsKey($len)) {
                 $sizeGroups[$len] = [System.Collections.Generic.List[string]]::new()
             }
@@ -1752,19 +2265,19 @@ function Find-CheckupDuplicateFiles {
     Write-RoutineLog "running" "Estágio 2: Auditando cabeçalhos de $totalCandidates arquivos suspeitos..." 55
 
     $sha256 = [System.Security.Cryptography.SHA256]::Create()
-    $duplicates = [System.Collections.Generic.List[PSCustomObject]]::new()
+    $groups = [System.Collections.Generic.List[object]]::new()
     $wastedBytes = 0
+    $dupCount = 0
 
     foreach ($group in $candidateGroups) {
         $headerGroups = @{}
         foreach ($filePath in $group) {
             try {
                 $fs = [System.IO.File]::OpenRead($filePath)
-                $buffer = New-Object byte[] 8192
-                $bytesRead = $fs.Read($buffer, 0, 8192)
-                $fs.Close()
-                $fs.Dispose()
-
+                try {
+                    $buffer = New-Object byte[] 8192
+                    $bytesRead = $fs.Read($buffer, 0, 8192)
+                } finally { $fs.Dispose() }
                 $headerHash = [System.BitConverter]::ToString($sha256.ComputeHash($buffer, 0, $bytesRead))
                 if (-not $headerGroups.ContainsKey($headerHash)) {
                     $headerGroups[$headerHash] = [System.Collections.Generic.List[string]]::new()
@@ -1773,54 +2286,140 @@ function Find-CheckupDuplicateFiles {
             } catch {}
         }
 
-        # Estágio 3: Full SHA-256 para arquivos com mesmo cabeçalho (agrupados pelo hash completo)
+        # Estágio 3: SHA-256 completo para arquivos com mesmo cabeçalho
         foreach ($hGroup in $headerGroups.Values) {
-            if ($hGroup.Count -gt 1) {
-                $hashedCandidates = [System.Collections.Generic.List[PSCustomObject]]::new()
-                foreach ($finalFile in $hGroup) {
-                    try {
-                        $fullHash = (Get-FileHash -LiteralPath $finalFile -Algorithm SHA256 -ErrorAction Stop).Hash
-                        if ($fullHash) {
-                            $hashedCandidates.Add([PSCustomObject]@{
-                                FilePath = $finalFile
-                                FullHash = $fullHash
-                            })
-                        }
-                    } catch {}
-                }
-
-                $confirmedGroups = $hashedCandidates | Group-Object -Property FullHash | Where-Object { $_.Count -gt 1 }
-                foreach ($cg in $confirmedGroups) {
-                    $isFirst = $true
-                    foreach ($entry in $cg.Group) {
-                        try {
-                            $fi = New-Object System.IO.FileInfo($entry.FilePath)
-                            $duplicates.Add([PSCustomObject]@{
-                                FilePath     = $entry.FilePath
-                                SizeBytes    = $fi.Length
-                                SizeMB       = [math]::Round($fi.Length / 1MB, 2)
-                                LastModified = $fi.LastWriteTime
-                                SHA256       = $entry.FullHash
-                            })
-                            if (-not $isFirst) {
-                                $wastedBytes += $fi.Length
-                            }
-                            $isFirst = $false
-                        } catch {}
-                    }
-                }
+            if ($hGroup.Count -lt 2) { continue }
+            $byHash = @{}
+            foreach ($finalFile in $hGroup) {
+                try {
+                    $h = Get-CheckupFileSha256Hex $finalFile
+                    if (-not $byHash.ContainsKey($h)) { $byHash[$h] = [System.Collections.Generic.List[object]]::new() }
+                    $fi = New-Object System.IO.FileInfo($finalFile)
+                    $byHash[$h].Add([ordered]@{ path = $fi.FullName; size = [long]$fi.Length; sha256 = $h; mtime = $fi.LastWriteTimeUtc.ToString('o') })
+                } catch {}
+            }
+            foreach ($h in $byHash.Keys) {
+                $members = @($byHash[$h] | Sort-Object { $_.mtime })
+                if ($members.Count -lt 2) { continue }
+                $groups.Add($members)
+                $dupCount += ($members.Count - 1)
+                $wastedBytes += [long]$members[0].size * ($members.Count - 1)
             }
         }
     }
+    $sha256.Dispose()
+
+    # Prévia: grupos inteiros até o limite (o mais antigo de cada grupo vem primeiro).
+    # Nome $previewList: $preview colidiria com o parâmetro [switch]$Preview (variáveis não diferenciam maiúsculas).
+    $previewList = [System.Collections.Generic.List[object]]::new()
+    $truncated = $false
+    $gi = 0
+    # Sort direto na lista (pipeline desmontaria um grupo único em itens soltos)
+    $groups.Sort([System.Comparison[object]]{ param($x, $y) ([long]$y[0].size * ($y.Count - 1)).CompareTo([long]$x[0].size * ($x.Count - 1)) })
+    foreach ($g in $groups) {
+        if (($previewList.Count + $g.Count) -gt $script:CheckupDupMaxPreview) { $truncated = $true; break }
+        foreach ($m in $g) { $m.group = $gi; $previewList.Add([PSCustomObject]$m) }
+        $gi++
+    }
 
     $dupMb = [math]::Round($wastedBytes / 1MB, 2)
-    $dupCount = $duplicates.Count
-    Write-RoutineLog "done" "Varredura concluída! $dupCount arquivos duplicados encontrados (~$dupMb MB redundantes em '$SearchPath')." 100
-    return $duplicates
+    $msg = if ($groups.Count -eq 0) { "Nenhum arquivo duplicado encontrado em '$SearchPath'." } else { "Prévia: $dupCount cópia(s) redundante(s) em $($groups.Count) grupo(s) (~$dupMb MB) em '$SearchPath'. Nada foi apagado: escolha o que remover." }
+    Write-RoutineLog "done" $msg 100 -items @($previewList) -count $previewList.Count -truncated $truncated -extra @{ root = $SearchPath; groups = $groups.Count; redundantMB = $dupMb }
+    return $groups
 }
 
+# Lixeira do Windows (SHFileOperation com FOF_ALLOWUNDO, sem diálogos). Tipo compilado só aqui,
+# na remoção aprovada, e só se ainda não existir na sessão.
+function Initialize-CheckupRecycleNative {
+    if ('CheckupRecycle' -as [type]) { return $true }
+    try {
+        Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class CheckupRecycle {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct SHFILEOPSTRUCT {
+        public IntPtr hwnd; public uint wFunc; public string pFrom; public string pTo;
+        public ushort fFlags; public bool fAnyOperationsAborted; public IntPtr hNameMappings; public string lpszProgressTitle;
+    }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern int SHFileOperationW(ref SHFILEOPSTRUCT op);
+    // FO_DELETE = 3; FOF_SILENT|FOF_NOCONFIRMATION|FOF_ALLOWUNDO|FOF_NOERRORUI|FOF_NOCONFIRMMKDIR
+    public static int ToRecycleBin(string path) {
+        SHFILEOPSTRUCT op = new SHFILEOPSTRUCT();
+        op.wFunc = 3;
+        op.pFrom = path + "\0\0";
+        op.fFlags = 0x0004 | 0x0010 | 0x0040 | 0x0400 | 0x0200;
+        int rc = SHFileOperationW(ref op);
+        if (rc == 0 && op.fAnyOperationsAborted) return 1223;
+        return rc;
+    }
+}
+'@
+        return $true
+    } catch {
+        return $false
+    }
+}
 
+function Remove-CheckupApprovedDuplicates {
+    # JSON: { format:'checkup-duplicates-approved', version:1, root, items:[{path, sha256, size, keepPath}] }
+    param([Parameter(Mandatory = $true)][string]$Json, [Parameter(Mandatory = $true)][string]$Root)
+    Assert-CheckupProfileRoutineNotElevated "A remoção de duplicados"
+    $doc = $Json | ConvertFrom-Json
+    if ($null -eq $doc -or $doc.format -ne 'checkup-duplicates-approved' -or [int]$doc.version -ne 1) { throw "formato da lista aprovada inválido" }
+    $rootN = Get-CheckupNormalizedPath $Root
+    if ($null -eq $rootN -or -not ([string]$doc.root -ieq $rootN -or (Get-CheckupNormalizedPath ([string]$doc.root)) -ieq $rootN)) {
+        Write-RoutineLog "error" "A lista aprovada é de outra pasta ('$($doc.root)'); nada foi removido." 100 -exitCode 2
+        exit 2
+    }
+    if (-not (Test-CheckupPathChainSafe $rootN)) {
+        Write-RoutineLog "error" "A pasta '$rootN' tem junction/symlink no caminho; nada foi removido." 100 -exitCode 2
+        exit 2
+    }
+    $items = @($doc.items)
+    if ($items.Count -eq 0 -or $items.Count -gt 5000) { throw "lista aprovada vazia ou grande demais" }
+    if (-not (Initialize-CheckupRecycleNative)) {
+        Write-RoutineLog "error" "Não foi possível acessar a Lixeira do Windows; nada foi removido." 100 -exitCode 1
+        exit 1
+    }
+    $approvedSet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($it in $items) { $n = Get-CheckupNormalizedPath ([string]$it.path); if ($n) { [void]$approvedSet.Add($n) } }
 
+    $removed = 0; $bytes = [long]0; $skipped = @()
+    $i = 0
+    foreach ($it in $items) {
+        $i++
+        if (($i % 10) -eq 0) { Write-RoutineLog "running" "Conferindo e movendo para a Lixeira: $i de $($items.Count)..." ([int](10 + 85 * $i / $items.Count)) }
+        $p = Get-CheckupNormalizedPath ([string]$it.path)
+        $keep = Get-CheckupNormalizedPath ([string]$it.keepPath)
+        $hash = [string]$it.sha256
+        $size = [long]$it.size
+        $why = $null
+        if ($null -eq $p -or $null -eq $keep -or $hash -notmatch '^[0-9a-f]{64}$') { $why = "item inválido" }
+        elseif (-not (Test-CheckupPathWithin -Child $p -Parent $rootN) -or $p -ieq $rootN) { $why = "fora da pasta verificada" }
+        elseif (-not (Test-CheckupPathWithin -Child $keep -Parent $rootN)) { $why = "cópia mantida fora da pasta verificada" }
+        elseif ($approvedSet.Contains($keep)) { $why = "a cópia mantida também foi marcada para remoção" }
+        elseif (-not (Test-CheckupPathChainSafe $p) -or -not (Test-CheckupPathChainSafe $keep)) { $why = "junction/symlink no caminho ou arquivo ausente" }
+        else {
+            try {
+                $fi = New-Object IO.FileInfo($p)
+                if ($fi.Length -ne $size) { $why = "tamanho mudou desde a prévia" }
+                elseif ((Get-CheckupFileSha256Hex $p) -ne $hash) { $why = "conteúdo mudou desde a prévia" }
+                elseif ((Get-CheckupFileSha256Hex $keep) -ne $hash) { $why = "a cópia mantida mudou ou sumiu" }
+            } catch { $why = "não foi possível ler ($($_.Exception.Message))" }
+        }
+        if ($why) { $skipped += "$([IO.Path]::GetFileName([string]$it.path)): $why"; continue }
+        $rc = [CheckupRecycle]::ToRecycleBin($p)
+        if ($rc -eq 0 -and -not [IO.File]::Exists($p)) { $removed++; $bytes += $size }
+        else { $skipped += "$([IO.Path]::GetFileName($p)): a Lixeira recusou (código $rc)" }
+    }
+    $mb = [math]::Round($bytes / 1MB, 2)
+    $outcome = if ($skipped.Count -eq 0) { "done" } elseif ($removed -gt 0) { "partial" } else { "error" }
+    $note = if ($skipped.Count -gt 0) { " Mantidos: $($skipped.Count) ($((@($skipped) | Select-Object -First 5) -join '; '))." } else { "" }
+    Write-RoutineLog $outcome "$removed duplicado(s) movido(s) para a Lixeira (~$mb MB); a cópia escolhida de cada grupo foi mantida.$note" 100 -metricDeltaMB $mb -itemsAffected $removed -itemsIgnored $skipped.Count -exitCode $(if ($outcome -eq "error") { 1 } else { 0 })
+    if ($outcome -eq "error") { exit 1 }
+}
 
 # ---------------------------------------------------------------------
 # 7. Limpador de Caches de Nuvem (Cloud Drive Cleaner)
@@ -1918,7 +2517,9 @@ function Invoke-CheckupDriverAudit {
 # ---------------------------------------------------------------------
 # 9. Otimizador de Desempenho / Congelador de Processos (EcoQoS / Sleep)
 # ---------------------------------------------------------------------
-if (-not ([System.Management.Automation.PSTypeName]'CheckUP.ProcessController').Type) {
+# Compilado só quando o Otimizador de Processos roda, e só se o tipo ainda não existir na sessão
+function Initialize-CheckupProcessController {
+    if (([System.Management.Automation.PSTypeName]'CheckUP.ProcessController').Type) { return }
     try {
         Add-Type -MemberDefinition @'
         [StructLayout(LayoutKind.Sequential)]
@@ -1989,6 +2590,8 @@ function Set-CheckupProcessSleepState {
     if ($Suspend) {
         $Action = "Sleep"
     }
+
+    Initialize-CheckupProcessController
 
     # Se nenhum processo foi especificado, aplica EcoMode nos processos pesados de segundo plano seguros
     # (OneDrive e Dropbox foram removidos da lista padrão para evitar travamento do Explorer caso Sleep seja usado)

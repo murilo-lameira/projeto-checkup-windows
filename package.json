@@ -1,21 +1,32 @@
 {
   "name": "checkup-windows",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Dashboard Central de Monitoramento e Manutenção",
   "author": "Murilo Lameira",
   "main": "main.js",
   "scripts": {
     "start": "node -e \"delete process.env.ELECTRON_RUN_AS_NODE; const cp = require('child_process'); const p = cp.spawn(require('electron'), ['.'], { stdio: 'inherit', env: process.env }); p.on('close', code => process.exit(code ?? 0));\"",
-    "build": "npm run icon:build && electron-builder --win",
+    "build": "npm run icon:build && npm run manifest:core && electron-builder --win && npm run verify:package",
+    "manifest:core": "node scripts/gen-core-manifest.js",
     "validate": "node scripts/validate-qa.js",
+    "test:core": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-core-contracts.ps1",
+    "test:main": "node scripts/test-main-contracts.js",
+    "verify:package": "node scripts/verify-package.js",
     "icon:build": "node scripts/convert-icon.js",
+    "icons:subset": "python scripts/icons/subset-icons.py",
     "agents:pixel": "node scripts/pixel_agents_bridge.js",
     "agents:pixel:clear": "node scripts/pixel_agents_bridge.js --clean"
   },
   "devDependencies": {
+    "@electron/asar": "^3.4.1",
+    "@electron/fuses": "^1.8.0",
+    "@fontsource/geist": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/space-grotesk": "^5.3.1",
     "electron": "^44.11.6",
     "electron-builder": "^26.18.0",
     "electron-reloader": "^1.2.3",
+    "material-symbols": "^0.50.0",
     "png-to-ico": "^3.0.2"
   },
   "build": {
@@ -24,17 +35,55 @@
     "executableName": "CheckUP",
     "artifactName": "${productName} ${version}.${ext}",
     "asar": true,
+    "files": [
+      "main.js",
+      "package.json",
+      "src/**/*",
+      "!**/*.map",
+      "!**/*.md",
+      "!**/*.log",
+      "!**/*.test.js",
+      "!**/*.spec.js",
+      "!**/__pycache__/**"
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeCliInspectArguments": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": true
+    },
     "win": {
-      "target": "portable",
+      "target": [
+        "nsis",
+        "portable"
+      ],
       "requestedExecutionLevel": "asInvoker",
       "icon": "src/assets/icon.ico"
     },
     "extraResources": [
-      "core/**"
+      {
+        "from": "core",
+        "to": "core",
+        "filter": [
+          "**/*",
+          "!**/*.bat",
+          "!**/*.cmd",
+          "!**/Instalar_Rotina.ps1"
+        ]
+      }
     ],
     "portable": {
       "unpackDirName": "checkup-windows",
-      "useZip": true
+      "useZip": true,
+      "artifactName": "${productName} ${version}.${ext}"
+    },
+    "nsis": {
+      "perMachine": true,
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": false,
+      "artifactName": "${productName} Setup ${version}.${ext}"
     }
   }
 }

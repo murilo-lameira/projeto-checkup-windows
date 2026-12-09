@@ -7,8 +7,14 @@
 [CmdletBinding()]
 param (
     [Parameter(Mandatory = $true)]
-    [ValidateSet("dns", "temp", "trim", "sfc", "dism", "winget", "wupdate", "shield", "winsxs", "battery", "profile", "restore", "restorereg", "browserclean", "explorerclean", "thumbclean", "regclean", "recyclebin", "duplicates", "cloudclean", "driveraudit", "processfreeze")]
+    [ValidateSet("dns", "temp", "trim", "sfc", "dism", "winget", "wupdate", "shield", "winsxs", "battery", "profile", "restore", "restorereg", "browserclean", "explorerclean", "thumbclean", "regclean", "recyclebin", "duplicates", "cloudclean", "driveraudit", "processfreeze", "lote")]
     [string]$Rotina,
+
+    # Só com -Rotina lote: lista "rotina[:modo],rotina[:modo]" executada em sequência, cada uma
+    # num powershell.exe filho (mesmo script, -StatusFile na mesma pasta de status). Um só UAC
+    # para todas, progresso real (percent) e cancelamento por sentinela (cancel\cancel.flag) + PID.
+    [Parameter(Mandatory = $false)]
+    [string]$Lote = "",
 
     [Parameter(Mandatory = $false)]
     [string]$Modo = "Equilibrado",
@@ -27,7 +33,8 @@ param (
     [Parameter(Mandatory = $false)]
     [string]$StatusReaderSid = "",
 
-    # Itens aprovados na prévia do regclean (obrigatório com -Rotina regclean -Modo apply):
+    # Itens aprovados na prévia do regclean (obrigatório com -Rotina regclean -Modo apply|applyuser;
+    # nesses modos -ItemsFile sempre exige -ItemsSha256, elevado ou não):
     #   -ItemsB64     JSON compacto em Base64 (UTF-8) na própria linha de comando (preferido)
     #   -ItemsFile    JSON em arquivo, só quando não cabe na linha de comando
     #   -ItemsSha256  SHA-256 (hex) dos bytes do JSON; obrigatório para -ItemsFile em processo
@@ -39,7 +46,12 @@ param (
     [string]$ItemsFile = "",
 
     [Parameter(Mandatory = $false)]
-    [string]$ItemsSha256 = ""
+    [string]$ItemsSha256 = "",
+
+    # Só com -Rotina restorereg -Modo user: nome do manifesto (reg_backup_<data>.json) em
+    # %LOCALAPPDATA%\CheckUP\Backups\RegistryUser. Vazio = o backup mais recente.
+    [Parameter(Mandatory = $false)]
+    [string]$BackupName = ""
 )
 
 $OutputEncoding = [System.Text.Encoding]::UTF8
@@ -66,6 +78,38 @@ function Test-CheckupIsReparsePoint {
         return $true
     }
 }
+
+# Soma do espaço livre dos discos fixos prontos (bytes) ou $null se não der para ler.
+function Get-CheckupFixedFreeBytes {
+    try {
+        $sum = [long]0
+        foreach ($d in [IO.DriveInfo]::GetDrives()) {
+            if ($d.DriveType -eq [IO.DriveType]::Fixed -and $d.IsReady) { $sum += [long]$d.TotalFreeSpace }
+        }
+        return $sum
+    } catch {
+        return $null
+    }
+}
+
+# Tipo de mídia do disco que contém o volume (HDD | SSD | Desconhecido)
+function Get-CheckupVolumeMediaType {
+    param([string]$DriveLetter)
+    try {
+        $part = Get-Partition -DriveLetter $DriveLetter -ErrorAction Stop | Select-Object -First 1
+        $pd = Get-PhysicalDisk -ErrorAction Stop | Where-Object { [string]$_.DeviceId -eq [string]$part.DiskNumber } | Select-Object -First 1
+        if ($pd -and $pd.MediaType) {
+            $mt = [string]$pd.MediaType
+            if ($mt -match 'HDD') { return 'HDD' }
+            if ($mt -match 'SSD|SCM') { return 'SSD' }
+        }
+    } catch {}
+    return 'Desconhecido'
+}
+
+# Rotinas que liberam espaço: medem o espaço livre antes/depois (measuredFreedMB no status final)
+$script:MeasureFreeRoutines = @("temp", "browserclean", "explorerclean", "thumbclean", "cloudclean", "recyclebin", "winsxs", "wupdate", "duplicates")
+$script:FreeBytesBefore = $null
 
 # ---------------------------------------------------------------------
 # Validação de caminhos JSON recebidos por parâmetro (StatusFile/ItemsFile):
@@ -210,7 +254,9 @@ function Write-RoutineLog(
     [int]$processId = 0,
     [int]$itemsIgnored = -1,
     [bool]$requiresNoAdmin = $false,
-    [int]$skippedProfile = -1
+    [int]$skippedProfile = -1,
+    [string]$backupFile = "",
+    [hashtable]$extra = $null
 ) {
     $payload = [ordered]@{
         rotina        = $Rotina
@@ -243,8 +289,24 @@ function Write-RoutineLog(
     if ($skippedProfile -ge 0) {
         $payload.skippedProfile = $skippedProfile
     }
+    if (-not [string]::IsNullOrEmpty($backupFile)) {
+        # Nome do manifesto de backup do Registro (regclean apply/applyuser, restorereg)
+        $payload.backupFile = $backupFile
+    }
+    if ($null -ne $extra) {
+        foreach ($k in $extra.Keys) { $payload[$k] = $extra[$k] }
+    }
+    # Economia medida igual para todas as rotinas de limpeza: espaço livre (discos fixos) antes/depois
+    if ($status -ne "running" -and $null -ne $script:FreeBytesBefore) {
+        $after = Get-CheckupFixedFreeBytes
+        if ($null -ne $after) {
+            $payload.freeBeforeMB = [math]::Round($script:FreeBytesBefore / 1MB, 2)
+            $payload.freeAfterMB = [math]::Round($after / 1MB, 2)
+            $payload.measuredFreedMB = [math]::Round([math]::Max(0, ($after - $script:FreeBytesBefore)) / 1MB, 2)
+        }
+    }
 
-    $json = ([PSCustomObject]$payload) | ConvertTo-Json -Compress -Depth 6
+    $json =([PSCustomObject]$payload) | ConvertTo-Json -Compress -Depth 6
 
     if ($script:StatusFileFull) {
         try {
@@ -284,6 +346,196 @@ try {
 
 if ($script:ItemsRejected) {
     Write-RoutineLog "error" "Itens aprovados recusados: $($script:ItemsRejected). Rotina não executada." 100 -exitCode 2
+    exit 2
+}
+
+# ---------------------------------------------------------------------
+# Lote: várias rotinas num só processo (elevado = um só UAC). Cada rotina roda num
+# powershell.exe filho com -StatusFile na MESMA pasta de status (a protegida, quando elevado).
+# Progresso: percent geral = (concluídas + percent da atual/100) / total.
+# Cancelamento: o processo pai confere <pasta>\cancel\cancel.flag a cada 500 ms (só a
+# existência, nunca o conteúdo). Rotina segura para interromper: o pai encerra a árvore do
+# filho pelo PID (taskkill /T /F). Rotina que não pode parar no meio (DISM, SFC, serviços,
+# registro, Explorer): termina a atual e pula as seguintes. Exit: 0 ok/parcial, 1 erro, 8 cancelado.
+# ---------------------------------------------------------------------
+$script:BatchAllowed = @{
+    dns = @("", "flush"); temp = @("", "user", "system"); trim = @(""); sfc = @(""); dism = @(""); winget = @("")
+    wupdate = @(""); shield = @(""); winsxs = @(""); battery = @(""); profile = @("equilibrado", "gamer", "economia")
+    restore = @("criar", "abrir", "interface"); restorereg = @("", "user"); browserclean = @(""); explorerclean = @("")
+    thumbclean = @(""); regclean = @(""); recyclebin = @(""); duplicates = @(""); cloudclean = @("")
+    driveraudit = @(""); processfreeze = @("")
+}
+$script:CancelSafeRoutines = @("temp", "browserclean", "explorerclean", "cloudclean", "duplicates", "driveraudit", "battery", "trim", "regclean", "recyclebin")
+
+function Read-CheckupChildStatus {
+    param([string]$Path)
+    try {
+        if (-not [IO.File]::Exists($Path)) { return $null }
+        $raw = [IO.File]::ReadAllText($Path).Trim()
+        if (-not $raw) { return $null }
+        return ($raw | ConvertFrom-Json)
+    } catch { return $null }
+}
+
+function Invoke-CheckupBatch {
+    if ($script:ItemsProvided -or -not [string]::IsNullOrWhiteSpace($BackupName)) {
+        Write-RoutineLog "error" "Lote não aceita itens aprovados nem -BackupName. Nada foi executado." 100 -exitCode 2
+        return 2
+    }
+    $entries = @()
+    foreach ($part in ($Lote -split ',')) {
+        $p = $part.Trim()
+        if (-not $p) { continue }
+        $bits = $p -split ':', 2
+        $r = $bits[0].ToLowerInvariant()
+        $m = if ($bits.Count -gt 1) { $bits[1].ToLowerInvariant() } else { "" }
+        if (-not $script:BatchAllowed.ContainsKey($r) -or ($script:BatchAllowed[$r] -notcontains $m)) {
+            Write-RoutineLog "error" "Lote recusado: item '$p' fora da lista permitida. Nada foi executado." 100 -exitCode 2
+            return 2
+        }
+        $entries += , @($r, $m)
+    }
+    if ($entries.Count -eq 0 -or $entries.Count -gt 24) {
+        Write-RoutineLog "error" "Lote vazio ou com mais de 24 rotinas. Nada foi executado." 100 -exitCode 2
+        return 2
+    }
+    if (-not $script:StatusFileFull) {
+        # Sem pasta de status (ex.: tarefa agendada): sem progresso nem cancelamento por arquivo
+        $statusDir = $null
+    } else {
+        $statusDir = [IO.Path]::GetDirectoryName($script:StatusFileFull)
+    }
+    $cancelFlag = $null
+    if ($statusDir) {
+        try {
+            if ($script:ElevatedStatusDir) {
+                $cancelDir = New-CheckupElevatedCancelDir -StatusDir $script:ElevatedStatusDir -ReaderSid $StatusReaderSid
+            } else {
+                $cancelDir = Join-Path $statusDir "cancel"
+                if (-not [IO.Directory]::Exists($cancelDir)) { $null = [IO.Directory]::CreateDirectory($cancelDir) }
+                if (Test-CheckupIsReparsePoint $cancelDir) { throw "a pasta de cancelamento é um reparse point" }
+            }
+            $cancelFlag = Join-Path $cancelDir "cancel.flag"
+        } catch {
+            Write-RoutineLog "error" "Pasta de cancelamento recusada: $($_.Exception.Message). Nada foi executado." 100 -exitCode 2
+            return 2
+        }
+    }
+    $sys32 = [Environment]::GetFolderPath([Environment+SpecialFolder]::System)
+    $psExe = Join-Path $sys32 "WindowsPowerShell\v1.0\powershell.exe"
+    $taskkill = Join-Path $sys32 "taskkill.exe"
+    $total = $entries.Count
+    $results = New-Object System.Collections.ArrayList
+    $cancelled = $false
+    $cancelPending = $false
+
+    for ($i = 0; $i -lt $total; $i++) {
+        $r = $entries[$i][0]; $m = $entries[$i][1]
+        $label = if ($m) { "$($r):$m" } else { $r }
+        if ($cancelFlag -and [IO.File]::Exists($cancelFlag)) { $cancelled = $true }
+        if ($cancelled) {
+            [void]$results.Add([ordered]@{ rotina = $r; modo = $m; status = "cancelled"; msg = "Não executada: lote cancelado."; exitCode = -1 })
+            continue
+        }
+        $basePct = [int](($i / $total) * 100)
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        $childStatus = if ($statusDir) { Join-Path $statusDir "item_$i.json" } else { $null }
+        $argLine = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Rotina $r"
+        if ($m) { $argLine += " -Modo $m" }
+        if ($childStatus) { $argLine += " -StatusFile `"$childStatus`"" }
+        Write-RoutineLog "running" "Lote: $($i + 1) de $($total) - $label..." ([math]::Max(1, $basePct)) -extra @{ batchIndex = $i; batchTotal = $total; current = $r; currentModo = $m; results = @($results) }
+        $proc = $null
+        try {
+            if ($statusDir) {
+                $outFile = Join-Path $statusDir "item_$i.out.txt"
+                $proc = Start-Process -FilePath $psExe -ArgumentList $argLine -NoNewWindow -PassThru -RedirectStandardOutput $outFile -RedirectStandardError (Join-Path $statusDir "item_$i.err.txt") -ErrorAction Stop
+            } else {
+                $proc = Start-Process -FilePath $psExe -ArgumentList $argLine -WindowStyle Hidden -PassThru -ErrorAction Stop
+            }
+            $null = $proc.Handle
+        } catch {
+            [void]$results.Add([ordered]@{ rotina = $r; modo = $m; status = "error"; msg = "Falha ao iniciar a rotina: $($_.Exception.Message)"; exitCode = 1 })
+            continue
+        }
+        $lastPct = -1
+        $killedByCancel = $false
+        while (-not $proc.WaitForExit(500)) {
+            if ($cancelFlag -and -not $cancelPending -and [IO.File]::Exists($cancelFlag)) {
+                $cancelPending = $true
+                if ($script:CancelSafeRoutines -contains $r) {
+                    & $taskkill /PID $proc.Id /T /F 2>$null | Out-Null
+                    $killedByCancel = $true
+                }
+            }
+            $cs = if ($childStatus) { Read-CheckupChildStatus $childStatus } else { $null }
+            $childPct = if ($cs -and $cs.percent) { [int]$cs.percent } else { 5 }
+            $overall = [math]::Min(99, [int]((($i + ($childPct / 100.0)) / $total) * 100))
+            if ($overall -ne $lastPct -or $cancelPending) {
+                $lastPct = $overall
+                $msg = if ($cs -and $cs.msg) { [string]$cs.msg } else { "Executando $label..." }
+                if ($cancelPending -and -not $killedByCancel) { $msg = "Cancelamento pedido: '$label' não pode parar no meio e termina antes do lote parar. $msg" }
+                Write-RoutineLog "running" "Lote: $($i + 1) de $($total) - $msg" ([math]::Max(1, $overall)) -processId $proc.Id -extra @{ batchIndex = $i; batchTotal = $total; current = $r; currentModo = $m; cancelPending = $cancelPending; results = @($results) }
+            }
+        }
+        $proc.WaitForExit()
+        $code = $proc.ExitCode
+        if ($null -eq $code) { $code = -1 }
+        $cs = if ($childStatus) { Read-CheckupChildStatus $childStatus } else { $null }
+        $entry = [ordered]@{ rotina = $r; modo = $m; exitCode = [int]$code; durationMs = [int]$sw.ElapsedMilliseconds }
+        if ($killedByCancel) {
+            $entry.status = "cancelled"
+            $entry.msg = "Interrompida pelo usuário (PID $($proc.Id) encerrado)."
+            $cancelled = $true
+        } elseif ($cs -and $cs.status -and $cs.status -ne "running") {
+            $entry.status = [string]$cs.status
+            $entry.msg = [string]$cs.msg
+            foreach ($k in @("metricDeltaMB", "measuredFreedMB", "itemsAffected", "requiresAdmin", "requiresNoAdmin")) {
+                if ($null -ne $cs.$k) { $entry[$k] = $cs.$k }
+            }
+        } elseif (-not $childStatus) {
+            # Sem pasta de status (tarefa agendada): o resultado vem só do exit code
+            $entry.status = if ($code -eq 0) { "done" } else { "error" }
+            $entry.msg = "Código de saída $code."
+        } else {
+            $entry.status = "error"
+            $entry.msg = "A rotina terminou sem gravar resultado (código $code)."
+        }
+        if ($cancelPending) { $cancelled = $true }
+        [void]$results.Add($entry)
+    }
+
+    $st = @($results | ForEach-Object { $_.status })
+    $okCount = @($st | Where-Object { $_ -eq "done" }).Count
+    $badCount = @($st | Where-Object { $_ -eq "error" }).Count
+    $mbCounted = 0.0; $mbMeasured = 0.0
+    foreach ($e in $results) {
+        if ($e.metricDeltaMB) { $mbCounted += [double]$e.metricDeltaMB }
+        if ($e.measuredFreedMB) { $mbMeasured += [double]$e.measuredFreedMB }
+    }
+    $summary = "$okCount de $total rotina(s) concluída(s)"
+    if ($cancelled) {
+        $final = "cancelled"; $code = 8
+        $summary = "Lote cancelado: $summary."
+    } elseif ($okCount -eq $total) {
+        $final = "done"; $code = 0
+        $summary = "Lote concluído: $summary."
+    } elseif ($badCount -eq $total) {
+        $final = "error"; $code = 1
+        $summary = "Lote com falha: nenhuma rotina concluída."
+    } else {
+        $final = "partial"; $code = 0
+        $summary = "Lote parcial: $summary; veja o resultado de cada uma."
+    }
+    Write-RoutineLog $final $summary 100 -metricDeltaMB ([math]::Round($mbCounted, 2)) -exitCode $code -extra @{ batchTotal = $total; results = @($results); measuredFreedMB = [math]::Round($mbMeasured, 2) }
+    return $code
+}
+
+if ($Rotina -eq "lote") {
+    $batchCode = Invoke-CheckupBatch
+    exit $batchCode
+}
+if (-not [string]::IsNullOrWhiteSpace($Lote)) {
+    Write-RoutineLog "error" "-Lote só vale com -Rotina lote." 100 -exitCode 2
     exit 2
 }
 
@@ -356,20 +608,61 @@ function Invoke-CheckupDism {
     return [int]$code
 }
 
+if ($script:MeasureFreeRoutines -contains $Rotina -and ($Rotina -ne "duplicates" -or $Modo -eq "apply")) {
+    $script:FreeBytesBefore = Get-CheckupFixedFreeBytes
+}
+
 Write-RoutineLog "running" "Iniciando rotina '$Rotina'..." 10
+
+# Ferramentas nativas por caminho absoluto (System32 real, não o PATH herdado)
+$script:Sys32 = [Environment]::GetFolderPath([Environment+SpecialFolder]::System)
+function Get-CheckupSys32Tool([string]$Name) { return (Join-Path $script:Sys32 $Name) }
+
+# Status final honesto: done (tudo ok) / partial (parte falhou) / error (nada deu certo)
+function Get-CheckupStepOutcome {
+    param([int]$Ok, [int]$Failed)
+    if ($Failed -le 0) { return "done" }
+    if ($Ok -le 0) { return "error" }
+    return "partial"
+}
 
 switch ($Rotina) {
     "dns" {
+        # -Modo flush: só limpa o cache DNS (não exige admin; usado pela Manutenção Geral)
+        if ($Modo -eq "flush") {
+            try {
+                Write-RoutineLog "running" "Limpando cache DNS..." 40
+                & (Get-CheckupSys32Tool "ipconfig.exe") /flushdns | Out-Null
+                if ($LASTEXITCODE -eq 0) {
+                    Write-RoutineLog "done" "Cache DNS limpo." 100
+                } else {
+                    Write-RoutineLog "error" "ipconfig /flushdns falhou (código $LASTEXITCODE)." 100 -exitCode 1
+                    exit 1
+                }
+            } catch {
+                Write-RoutineLog "error" "Falha ao limpar o cache DNS: $($_.Exception.Message)" 100 -exitCode 1
+                exit 1
+            }
+            break
+        }
         try {
+            if (-not (Test-CheckupAdminPrivilege)) { Write-CheckupAdminRequired }
+            $okSteps = 0; $failed = @()
             Write-RoutineLog "running" "Limpando cache DNS..." 30
-            ipconfig /flushdns | Out-Null
-            if (Test-CheckupAdminPrivilege) {
-                Write-RoutineLog "running" "Redefinindo sockets e pilha TCP/IP..." 60
-                netsh winsock reset | Out-Null
-                netsh int ip reset | Out-Null
-                Write-RoutineLog "done" "Cache DNS limpo e interfaces de rede otimizadas com sucesso!" 100
+            & (Get-CheckupSys32Tool "ipconfig.exe") /flushdns | Out-Null
+            if ($LASTEXITCODE -eq 0) { $okSteps++ } else { $failed += "ipconfig /flushdns (código $LASTEXITCODE)" }
+            Write-RoutineLog "running" "Redefinindo sockets e pilha TCP/IP..." 60
+            & (Get-CheckupSys32Tool "netsh.exe") winsock reset | Out-Null
+            if ($LASTEXITCODE -eq 0) { $okSteps++ } else { $failed += "netsh winsock reset (código $LASTEXITCODE)" }
+            & (Get-CheckupSys32Tool "netsh.exe") int ip reset | Out-Null
+            # netsh int ip reset devolve 1 quando alguma entrada não pôde ser redefinida (ex.: em uso)
+            if ($LASTEXITCODE -eq 0) { $okSteps++ } else { $failed += "netsh int ip reset (código $LASTEXITCODE)" }
+            $dnsOutcome = Get-CheckupStepOutcome $okSteps $failed.Count
+            if ($dnsOutcome -eq "done") {
+                Write-RoutineLog "done" "Cache DNS limpo, Winsock e TCP/IP redefinidos. Reinicie o Windows para concluir." 100
             } else {
-                Write-RoutineLog "done" "Cache DNS limpo com sucesso! (Redefinição de sockets TCP/IP requer privilégios de Administrador)." 100
+                Write-RoutineLog $dnsOutcome "Rede: $okSteps etapa(s) ok; falharam: $($failed -join '; ')." 100 -exitCode $(if ($dnsOutcome -eq "error") { 1 } else { 0 })
+                if ($dnsOutcome -eq "error") { exit 1 }
             }
         } catch {
             Write-RoutineLog "error" "Falha ao otimizar rede: $($_.Exception.Message)" 100 -exitCode 1
@@ -437,18 +730,19 @@ switch ($Rotina) {
     "trim" {
         if (-not (Test-CheckupAdminPrivilege)) { Write-CheckupAdminRequired }
         try {
-            Write-RoutineLog "running" "Detectando tipo de mídia do Drive C:..." 30
-            $pDisk = Get-PhysicalDisk | Select-Object -First 1 -ErrorAction SilentlyContinue
-            $media = if ($pDisk -and $pDisk.MediaType) { $pDisk.MediaType } else { "SSD" }
-
-            if ($media -like "*SSD*" -or $media -like "*NVMe*") {
-                Write-RoutineLog "running" "Executando ReTrim para otimização de blocos no SSD..." 60
-                Optimize-Volume -DriveLetter C -ReTrim -ErrorAction SilentlyContinue | Out-Null
-                Write-RoutineLog "done" "Comando ReTrim executado com sucesso no SSD (Drive C:)." 100
+            # Volume do sistema ($env:SystemDrive do Windows, não o primeiro disco físico)
+            $sysLetter = ([IO.Path]::GetPathRoot([Environment]::GetFolderPath([Environment+SpecialFolder]::Windows))).Substring(0, 1)
+            Write-RoutineLog "running" "Detectando o tipo de mídia do disco do volume $($sysLetter):..." 30
+            $media = Get-CheckupVolumeMediaType -DriveLetter $sysLetter
+            if ($media -eq "HDD") {
+                Write-RoutineLog "running" "Desfragmentando o volume $($sysLetter): (HDD)..." 60
+                Optimize-Volume -DriveLetter $sysLetter -Defrag -ErrorAction Stop | Out-Null
+                Write-RoutineLog "done" "Desfragmentação concluída no volume $($sysLetter): (HDD)." 100
             } else {
-                Write-RoutineLog "running" "Desfragmentando blocos no HDD..." 60
-                Optimize-Volume -DriveLetter C -Defrag -ErrorAction SilentlyContinue | Out-Null
-                Write-RoutineLog "done" "Desfragmentação concluída com sucesso no HDD (Drive C:)." 100
+                # SSD ou tipo não informado (comum em VMs/RAID): ReTrim; se o volume não suportar, é erro real
+                Write-RoutineLog "running" "Executando ReTrim no volume $($sysLetter): ($media)..." 60
+                Optimize-Volume -DriveLetter $sysLetter -ReTrim -ErrorAction Stop | Out-Null
+                Write-RoutineLog "done" "ReTrim executado no volume $($sysLetter): ($media)." 100
             }
         } catch {
             Write-RoutineLog "error" "Falha ao otimizar armazenamento: $($_.Exception.Message)" 100 -exitCode 1
@@ -460,16 +754,16 @@ switch ($Rotina) {
         if (-not (Test-CheckupAdminPrivilege)) { Write-CheckupAdminRequired }
         try {
             Write-RoutineLog "running" "Executando SFC /scannow (Verificação e restauração de arquivos protegidos)..." 30
-            $sfcOutput = sfc /scannow
+            $sfcOutput = & (Get-CheckupSys32Tool "sfc.exe") /scannow
             $exitCode = $LASTEXITCODE
 
-            # SFC Exit Codes: 0 = Nenhum erro, 1 = Erros corrigidos, 2 = Erros não corrigidos
+            # SFC: 0 = nenhuma violação; 1 = violações reparadas; demais = não reparado / não executou
             if ($exitCode -eq 0) {
                 Write-RoutineLog "done" "Proteção de Recursos do Windows não encontrou nenhuma violação de integridade." 100
             } elseif ($exitCode -eq 1) {
-                Write-RoutineLog "done" "Arquivos corrompidos foram localizados e reparados com sucesso pelo SFC!" 100
+                Write-RoutineLog "done" "Arquivos corrompidos foram localizados e reparados pelo SFC." 100
             } else {
-                Write-RoutineLog "done" "Verificação do SFC concluída. Consulte os logs do CBS caso persistam alertas." 100
+                Write-RoutineLog "partial" "O SFC terminou com o código $exitCode (violações não reparadas ou verificação incompleta). Veja %windir%\Logs\CBS\CBS.log e rode o DISM /RestoreHealth." 100 -exitCode $exitCode
             }
         } catch {
             Write-RoutineLog "error" "Falha ao executar SFC: $($_.Exception.Message)" 100 -exitCode 1
@@ -499,11 +793,19 @@ switch ($Rotina) {
     "winget" {
         try {
             Write-RoutineLog "running" "Verificando se há atualizações disponíveis para programas instalados via Winget..." 30
-            if (Get-Command winget -ErrorAction SilentlyContinue) {
-                winget upgrade --all --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
-                Write-RoutineLog "done" "Todos os aplicativos suportados foram verificados e atualizados via Winget." 100
+            $wingetCmd = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($wingetCmd) {
+                & $wingetCmd.Source upgrade --all --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
+                $wgCode = $LASTEXITCODE
+                # 0 = ok; 0x8A15002B = nenhuma atualização aplicável (nada a fazer)
+                if ($wgCode -eq 0 -or $wgCode -eq -1978335189) {
+                    Write-RoutineLog "done" "Winget: programas verificados; todas as atualizações disponíveis foram aplicadas." 100
+                } else {
+                    $hex = '0x{0:X8}' -f $wgCode
+                    Write-RoutineLog "partial" "Winget terminou com o código $($hex): uma ou mais atualizações falharam ou foram adiadas (programa aberto, reinício pendente ou instalador interativo)." 100 -exitCode 0
+                }
             } else {
-                Write-RoutineLog "done" "O gerenciador Winget não está disponível nesta versão do Windows." 100
+                Write-RoutineLog "warning" "O Winget (Instalador de Aplicativos) não está disponível neste Windows; nada foi atualizado." 100
             }
         } catch {
             Write-RoutineLog "error" "Falha ao atualizar via Winget: $($_.Exception.Message)" 100 -exitCode 1
@@ -515,16 +817,33 @@ switch ($Rotina) {
         if (-not (Test-CheckupAdminPrivilege)) { Write-CheckupAdminRequired }
         try {
             Write-RoutineLog "running" "Interrompendo serviços do Windows Update..." 25
-            Stop-Service -Name wuauserv, bits -Force -ErrorAction SilentlyContinue
+            $stopFail = @()
+            foreach ($svcName in @("wuauserv", "bits")) {
+                try { Stop-Service -Name $svcName -Force -ErrorAction Stop } catch { $stopFail += $svcName }
+            }
+            if ($stopFail.Count -gt 0) {
+                # Com o serviço rodando, a pasta Download fica em uso: não limpa pela metade
+                Start-Service -Name wuauserv, bits -ErrorAction SilentlyContinue
+                Write-RoutineLog "error" "Não foi possível parar $($stopFail -join ', '); o cache do Windows Update não foi tocado." 100 -exitCode 1
+                exit 1
+            }
 
             Write-RoutineLog "running" "Limpando fila de downloads corrompidos do Windows Update..." 55
-            $downDir = Join-Path $env:SystemRoot "SoftwareDistribution\Download"
+            $downDir = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)) "SoftwareDistribution\Download"
             $wuStats = New-CheckupCleanStats
             Clear-CheckupDirectorySafe -LiteralPath $downDir -Stats $wuStats
 
             Write-RoutineLog "running" "Reiniciando serviços do Windows Update..." 80
-            Start-Service -Name wuauserv, bits -ErrorAction SilentlyContinue
-            Write-RoutineLog "done" "Serviços do Windows Update destravados e cache de download redefinido com sucesso!" 100 -itemsAffected $wuStats.Files
+            $startFail = @()
+            foreach ($svcName in @("bits", "wuauserv")) {
+                try { Start-Service -Name $svcName -ErrorAction Stop } catch { $startFail += $svcName }
+            }
+            $wuMb = [math]::Round($wuStats.Bytes / 1MB, 2)
+            if ($startFail.Count -gt 0) {
+                Write-RoutineLog "partial" "Cache de download limpo ($($wuStats.Files) arquivo(s), ~$wuMb MB), mas $($startFail -join ', ') não voltou a iniciar. O Windows inicia sob demanda; reinicie se o Windows Update falhar." 100 -metricDeltaMB $wuMb -itemsAffected $wuStats.Files
+            } else {
+                Write-RoutineLog "done" "Serviços do Windows Update reiniciados e cache de download redefinido ($($wuStats.Files) arquivo(s), ~$wuMb MB)." 100 -metricDeltaMB $wuMb -itemsAffected $wuStats.Files
+            }
         } catch {
             Write-RoutineLog "error" "Falha ao reparar Windows Update: $($_.Exception.Message)" 100 -exitCode 1
             exit 1
@@ -535,8 +854,22 @@ switch ($Rotina) {
         if (-not (Test-CheckupAdminPrivilege)) { Write-CheckupAdminRequired }
         try {
             Write-RoutineLog "running" "Restaurando proteções em tempo real e nuvem do Windows Defender..." 50
-            Set-MpPreference -DisableRealtimeMonitoring 0 -MAPSReporting 2 -SubmitSamplesConsent 1 -ErrorAction SilentlyContinue
-            Write-RoutineLog "done" "Defesas nativas do Windows Defender restauradas e ativas!" 100
+            $setErr = $null
+            try {
+                Set-MpPreference -DisableRealtimeMonitoring $false -MAPSReporting 2 -SubmitSamplesConsent 1 -ErrorAction Stop
+            } catch { $setErr = $_.Exception.Message }
+            # Confere o estado real depois (Proteção contra Adulteração ou outro antivírus podem impedir)
+            $mp = $null
+            try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch {}
+            if ($mp -and $mp.RealTimeProtectionEnabled) {
+                Write-RoutineLog "done" "Proteção em tempo real do Microsoft Defender ativa; proteção de nuvem configurada." 100
+            } elseif ($mp) {
+                Write-RoutineLog "error" "A proteção em tempo real do Defender continua desativada$(if ($setErr) { " ($setErr)" }). Verifique a Proteção contra Adulteração ou se outro antivírus gerencia o Windows." 100 -exitCode 1
+                exit 1
+            } else {
+                Write-RoutineLog "error" "O Microsoft Defender não respondeu (desativado por outro antivírus ou pela política)$(if ($setErr) { ": $setErr" })." 100 -exitCode 1
+                exit 1
+            }
         } catch {
             Write-RoutineLog "error" "Falha ao ativar o Defender: $($_.Exception.Message)" 100 -exitCode 1
             exit 1
@@ -600,28 +933,25 @@ switch ($Rotina) {
             $battery = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue
 
             if (-not $battery) {
-                Write-RoutineLog "done" "Dispositivo Desktop identificado. Alimentação direta estável (sem bateria física ou sensores móveis)." 100
+                Write-RoutineLog "done" "Nenhuma bateria encontrada (desktop ou bateria não reportada pelo ACPI)." 100
             } else {
                 Write-RoutineLog "running" "Gerando relatório detalhado de integridade e ciclos via powercfg..." 60
-                $reportDir = Join-Path $PSScriptRoot "..\relatorios"
-                if (-not (Test-Path -LiteralPath $reportDir)) { New-Item -ItemType Directory -Path $reportDir -Force | Out-Null }
+                $reportDir = Join-Path $env:USERPROFILE "checkup_relatorios"
+                if (-not [IO.Directory]::Exists($reportDir)) { $null = [IO.Directory]::CreateDirectory($reportDir) }
+                if (Test-CheckupIsReparsePoint $reportDir) { throw "a pasta de relatórios é um reparse point" }
                 $reportPath = Join-Path $reportDir "battery_report.html"
 
-                powercfg /batteryreport /output "$reportPath" | Out-Null
+                & (Get-CheckupSys32Tool "powercfg.exe") /batteryreport /output "$reportPath" | Out-Null
+                $pcCode = $LASTEXITCODE
+                if ($pcCode -ne 0 -or -not [IO.File]::Exists($reportPath)) {
+                    Write-RoutineLog "error" "O powercfg não gerou o relatório de bateria (código $pcCode)." 100 -exitCode 1
+                    exit 1
+                }
 
-                # Persistência no perfil do usuário
+                $statusMsg = "Relatório oficial de bateria gerado em: $reportPath"
                 try {
-                    $userRelDir = Join-Path $env:USERPROFILE "checkup_relatorios"
-                    if (-not (Test-Path -LiteralPath $userRelDir)) { New-Item -ItemType Directory -Path $userRelDir -Force | Out-Null }
-                    if (Test-Path -LiteralPath $reportPath) {
-                        Copy-Item -LiteralPath $reportPath -Destination (Join-Path $userRelDir "battery_report.html") -Force -ErrorAction SilentlyContinue
-                    }
-                } catch {}
-
-                $statusMsg = "Relatório oficial de bateria gerado com sucesso em: $reportPath"
-                try {
-                    $design = (Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData -ErrorAction SilentlyContinue | Select-Object -First 1).DesignedCapacity
-                    $full = (Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity -ErrorAction SilentlyContinue | Select-Object -First 1).FullChargedCapacity
+                    $design = (Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData -ErrorAction Stop | Select-Object -First 1).DesignedCapacity
+                    $full = (Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity -ErrorAction Stop | Select-Object -First 1).FullChargedCapacity
                     if ($design -gt 0 -and $full -gt 0) {
                         $pct = [math]::Min(100.0, [math]::Round(($full / $design) * 100, 1))
                         $statusMsg = "Bateria com $pct% de integridade ($full mWh / $design mWh). Relatório: $reportPath"
@@ -637,21 +967,32 @@ switch ($Rotina) {
     }
 
     "profile" {
+        if (-not (Test-CheckupAdminPrivilege)) { Write-CheckupAdminRequired }
         try {
             Write-RoutineLog "running" "Configurando perfil de serviços e plano de energia ($Modo)..." 20
+            $script:ProfileOk = 0
+            $script:ProfileFail = @()
 
+            # Conta sucesso/falha de cada ajuste (nada de "concluído" quando o Windows recusou)
             function Set-ServiceSafe($name, $startupType, $action) {
+                $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+                if (-not $svc) { return }   # serviço inexistente nesta edição: não conta como falha
                 try {
-                    $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
-                    if ($svc) {
-                        Set-Service -Name $name -StartupType $startupType -ErrorAction SilentlyContinue
-                        if ($action -eq "Start" -and $svc.Status -ne "Running") {
-                            Start-Service -Name $name -ErrorAction SilentlyContinue
-                        } elseif ($action -eq "Stop" -and $svc.Status -eq "Running") {
-                            Stop-Service -Name $name -Force -ErrorAction SilentlyContinue
-                        }
+                    Set-Service -Name $name -StartupType $startupType -ErrorAction Stop
+                    if ($action -eq "Start" -and $svc.Status -ne "Running") {
+                        Start-Service -Name $name -ErrorAction Stop
+                    } elseif ($action -eq "Stop" -and $svc.Status -eq "Running") {
+                        Stop-Service -Name $name -Force -ErrorAction Stop
                     }
-                } catch {}
+                    $script:ProfileOk++
+                } catch {
+                    $script:ProfileFail += $name
+                }
+            }
+
+            function Set-PowerPlanSafe($guid, $label) {
+                & (Get-CheckupSys32Tool "powercfg.exe") /setactive $guid 2>$null | Out-Null
+                if ($LASTEXITCODE -eq 0) { $script:ProfileOk++ } else { $script:ProfileFail += "plano de energia $label (não existe neste PC ou foi recusado)" }
             }
 
             switch ($Modo.ToLower()) {
@@ -662,26 +1003,20 @@ switch ($Rotina) {
                     Set-ServiceSafe "Spooler" "Manual" "Stop"
                     Set-ServiceSafe "DiagTrack" "Manual" "Stop"
                     Set-ServiceSafe "MapsBroker" "Manual" "Stop"
-
                     Write-RoutineLog "running" "Ativando plano de energia de Alto Desempenho..." 80
-                    powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c 2>$null
-
-                    Write-RoutineLog "done" "Perfil Gamer ativado: I/O de disco aliviado e plano de Alto Desempenho configurado!" 100
+                    Set-PowerPlanSafe "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c" "Alto Desempenho"
+                    $profileLabel = "Gamer"
                 }
-
                 "economia" {
                     Write-RoutineLog "running" "Ajustando serviços para economia de energia e baixo consumo..." 40
                     Set-ServiceSafe "SysMain" "Manual" "Stop"
                     Set-ServiceSafe "WSearch" "Manual" "Stop"
                     Set-ServiceSafe "Spooler" "Automatic" "Start"
                     Set-ServiceSafe "DiagTrack" "Manual" "Stop"
-
                     Write-RoutineLog "running" "Ativando plano de Economia de Energia..." 80
-                    powercfg /setactive a1841308-3541-4fab-bc81-f71556f20b4a 2>$null
-
-                    Write-RoutineLog "done" "Perfil Economia ativado: Serviços em repouso e consumo de energia reduzido." 100
+                    Set-PowerPlanSafe "a1841308-3541-4fab-bc81-f71556f20b4a" "Economia de Energia"
+                    $profileLabel = "Economia"
                 }
-
                 default {
                     Write-RoutineLog "running" "Restaurando serviços essenciais ao padrão recomendado da Microsoft..." 40
                     Set-ServiceSafe "SysMain" "Automatic" "Start"
@@ -689,12 +1024,18 @@ switch ($Rotina) {
                     Set-ServiceSafe "Spooler" "Automatic" "Start"
                     Set-ServiceSafe "DiagTrack" "Automatic" "Start"
                     Set-ServiceSafe "MapsBroker" "Automatic" "Start"
-
                     Write-RoutineLog "running" "Ativando plano de energia Equilibrado..." 80
-                    powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e 2>$null
-
-                    Write-RoutineLog "done" "Perfil Equilibrado restaurado: Serviços e energia em conformidade com o Windows." 100
+                    Set-PowerPlanSafe "381b4222-f694-41f0-9685-ff5bb260df2e" "Equilibrado"
+                    $profileLabel = "Equilibrado"
                 }
+            }
+
+            $pOutcome = Get-CheckupStepOutcome $script:ProfileOk $script:ProfileFail.Count
+            if ($pOutcome -eq "done") {
+                Write-RoutineLog "done" "Perfil $profileLabel aplicado: $($script:ProfileOk) ajuste(s) de serviços e energia confirmados." 100
+            } else {
+                Write-RoutineLog $pOutcome "Perfil $($profileLabel): $($script:ProfileOk) ajuste(s) aplicado(s); falharam: $($script:ProfileFail -join ', ')." 100 -exitCode $(if ($pOutcome -eq "error") { 1 } else { 0 })
+                if ($pOutcome -eq "error") { exit 1 }
             }
         } catch {
             Write-RoutineLog "error" "Falha ao aplicar perfil de serviços: $($_.Exception.Message)" 100 -exitCode 1
@@ -706,9 +1047,10 @@ switch ($Rotina) {
         try {
             if ($Modo -eq "abrir" -or $Modo -eq "interface") {
                 Write-RoutineLog "running" "Abrindo utilitário oficial de Restauração do Sistema (rstrui.exe)..." 50
-                Start-Process "rstrui.exe"
+                Start-Process -FilePath (Get-CheckupSys32Tool "rstrui.exe") -ErrorAction Stop
                 Write-RoutineLog "done" "Interface de Restauração do Sistema aberta com sucesso." 100
             } else {
+                if (-not (Test-CheckupAdminPrivilege)) { Write-CheckupAdminRequired }
                 Write-RoutineLog "running" "Verificando proteção do sistema no volume C:..." 20
                 try {
                     Enable-ComputerRestore -Drive "C:\" -ErrorAction SilentlyContinue
@@ -752,11 +1094,26 @@ switch ($Rotina) {
     }
 
     "restorereg" {
-        try {
-            Restore-CheckupRegistryBackup -BackupPath $Modo
-        } catch {
-            Write-RoutineLog "error" "Falha na restauração do registro: $($_.Exception.Message)" 100 -exitCode 1
-            exit 1
+        # -Modo user: backup do HKCU, SEM elevação (exit 6 se elevado), com -BackupName opcional.
+        if ($Modo -eq "user") {
+            if (Test-CheckupAdminPrivilege) { Write-CheckupNoAdminRequired }
+            try {
+                Restore-CheckupUserRegistryBackup -BackupName $BackupName
+            } catch {
+                Write-RoutineLog "error" "Falha na restauração do Registro do usuário: $($_.Exception.Message)" 100 -exitCode 1
+                exit 1
+            }
+        } else {
+            if (-not [string]::IsNullOrWhiteSpace($BackupName)) {
+                Write-RoutineLog "error" "-BackupName só vale com -Modo user. Nenhuma chave foi alterada." 100 -exitCode 2
+                exit 2
+            }
+            try {
+                Restore-CheckupRegistryBackup -BackupPath $Modo
+            } catch {
+                Write-RoutineLog "error" "Falha na restauração do registro: $($_.Exception.Message)" 100 -exitCode 1
+                exit 1
+            }
         }
     }
 
@@ -792,14 +1149,21 @@ switch ($Rotina) {
 
     "regclean" {
         try {
-            # Padrão é SCAN (somente leitura). Só remove com -Modo apply explícito,
-            # e só os itens aprovados na prévia (-ItemsB64 ou -ItemsFile + -ItemsSha256 obrigatório).
-            $isApply = ($Modo -eq "apply")
+            # Padrão é SCAN (somente leitura). Só remove com -Modo apply (HKLM, elevado) ou
+            # -Modo applyuser (HKCU, SEM elevação → exit 6 se elevado), e só os itens aprovados
+            # na prévia (-ItemsB64 ou -ItemsFile + -ItemsSha256 obrigatório nos dois modos).
+            $isApplyUser = ($Modo -eq "applyuser")
+            $isApply = ($Modo -eq "apply") -or $isApplyUser
+            if ($isApplyUser -and (Test-CheckupAdminPrivilege)) { Write-CheckupNoAdminRequired }
             if (-not $isApply) {
                 Invoke-CheckupRegistryCleaner -DryRun:$true
             } else {
                 if ($null -eq $script:ApprovedItemsJson) {
-                    Write-RoutineLog "error" "Limpeza de Registro recusada: -Modo apply exige os itens aprovados na prévia (-ItemsB64 ou -ItemsFile com -ItemsSha256). Nada foi removido." 100 -exitCode 2
+                    Write-RoutineLog "error" "Limpeza de Registro recusada: -Modo $Modo exige os itens aprovados na prévia (-ItemsB64 ou -ItemsFile com -ItemsSha256). Nada foi removido." 100 -exitCode 2
+                    exit 2
+                }
+                if (-not [string]::IsNullOrWhiteSpace($ItemsFile) -and [string]::IsNullOrWhiteSpace($ItemsSha256)) {
+                    Write-RoutineLog "error" "Limpeza de Registro recusada: -ItemsFile exige -ItemsSha256. Nada foi removido." 100 -exitCode 2
                     exit 2
                 }
                 $approved = $null
@@ -809,7 +1173,8 @@ switch ($Rotina) {
                     Write-RoutineLog "error" "Lista de itens aprovados inválida ($($_.Exception.Message)). Nada foi removido." 100 -exitCode 2
                     exit 2
                 }
-                Invoke-CheckupRegistryCleaner -DryRun:$false -ApprovedItems $approved
+                $hive = if ($isApplyUser) { "User" } else { "Machine" }
+                Invoke-CheckupRegistryCleaner -DryRun:$false -ApprovedItems $approved -Hive $hive
             }
         } catch {
             Write-RoutineLog "error" "Falha na auditoria/limpeza de registro: $($_.Exception.Message)" 100 -exitCode 1
@@ -822,8 +1187,22 @@ switch ($Rotina) {
         if (Test-CheckupAdminPrivilege) { Write-CheckupNoAdminRequired }
         try {
             Write-RoutineLog "running" "Esvaziando a Lixeira do Windows em todos os discos..." 50
-            Clear-RecycleBin -Force -ErrorAction SilentlyContinue
-            Write-RoutineLog "done" "Lixeira esvaziada e espaço reciclado com sucesso!" 100
+            $before = Get-CheckupRecycleBinItemCount
+            $clearErr = $null
+            if ($before -ne 0) {
+                try { Clear-RecycleBin -Force -ErrorAction Stop } catch { $clearErr = $_.Exception.Message }
+            }
+            $after = Get-CheckupRecycleBinItemCount
+            if ($before -eq 0) {
+                Write-RoutineLog "done" "A Lixeira já estava vazia." 100
+            } elseif ($after -eq 0) {
+                Write-RoutineLog "done" "Lixeira esvaziada ($before item(ns) removido(s))." 100 -itemsAffected $before
+            } elseif ($after -gt 0 -and $before -gt 0 -and $after -lt $before) {
+                Write-RoutineLog "partial" "Lixeira esvaziada em parte: $($before - $after) de $before item(ns) removido(s); $after continuam (em uso ou sem permissão)." 100 -itemsAffected ($before - $after)
+            } else {
+                Write-RoutineLog "error" "A Lixeira não foi esvaziada$(if ($clearErr) { ": $clearErr" } else { '.' })" 100 -exitCode 1
+                exit 1
+            }
         } catch {
             Write-RoutineLog "error" "Falha ao esvaziar lixeira: $($_.Exception.Message)" 100 -exitCode 1
             exit 1
@@ -831,12 +1210,27 @@ switch ($Rotina) {
     }
 
     "duplicates" {
+        # Escanear -> listar -> confirmar: o modo padrão só lista (prévia com os grupos por SHA-256);
+        # -Modo apply manda para a Lixeira SÓ os itens aprovados (-ItemsFile + -ItemsSha256), depois de
+        # reconferir caminho, tamanho e SHA-256 de cada um e de que a cópia mantida continua lá.
         if (Test-CheckupAdminPrivilege) { Write-CheckupNoAdminRequired }
         try {
-            $targetPath = if ($Modo -and $Modo -ne "Equilibrado" -and (Test-Path -LiteralPath $Modo -PathType Container)) { $Modo } else { (Join-Path $env:USERPROFILE "Downloads") }
-            Find-CheckupDuplicateFiles -SearchPath $targetPath | Out-Null
+            $dupRoot = Join-Path $env:USERPROFILE "Downloads"
+            if ($Modo -eq "apply") {
+                if ($null -eq $script:ApprovedItemsJson) {
+                    Write-RoutineLog "error" "Remoção de duplicados recusada: -Modo apply exige os itens aprovados na prévia (-ItemsFile com -ItemsSha256). Nada foi removido." 100 -exitCode 2
+                    exit 2
+                }
+                if (-not [string]::IsNullOrWhiteSpace($ItemsFile) -and [string]::IsNullOrWhiteSpace($ItemsSha256)) {
+                    Write-RoutineLog "error" "Remoção de duplicados recusada: -ItemsFile exige -ItemsSha256. Nada foi removido." 100 -exitCode 2
+                    exit 2
+                }
+                Remove-CheckupApprovedDuplicates -Json $script:ApprovedItemsJson -Root $dupRoot
+            } else {
+                Find-CheckupDuplicateFiles -SearchPath $dupRoot -Preview | Out-Null
+            }
         } catch {
-            Write-RoutineLog "error" "Falha ao localizar duplicados: $($_.Exception.Message)" 100 -exitCode 1
+            Write-RoutineLog "error" "Falha na rotina de duplicados: $($_.Exception.Message)" 100 -exitCode 1
             exit 1
         }
     }

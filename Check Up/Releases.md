@@ -1,56 +1,77 @@
 # 📦 Histórico de Lançamentos & Releases
 
-Este documento consolida a evolução das versões do **Projeto CheckUP Windows**, com detalhes de engenharia, melhorias de interface e notas de lançamento.
+Este documento consolida a evolução das versões do **Projeto CheckUP Windows**. As notas completas ficam em `RELEASE_NOTES.md` (1.4.0) e `RELEASE_NOTES - Parte 2.md` (1.3.0 e anteriores).
 
 ---
 
-## 🏷️ Versão 1.3.0 (Versão Atual) - *Obsidian Telemetry, 16 Granular Routines & REA Engine*
+## 🏷️ Versão 1.4.0 (Versão Atual) - *Segurança de Elevação, Lote de Rotinas & Design Acessível*
+
+**Versão:** 1.4.0 (`package.json`)  
+**Status:** ✅ Concluída. Pendente de distribuição até o checklist UAC de `backlog.md` ser executado.  
+**Target:** Windows 10 e Windows 11 (64-bit)  
+**Build:** instalador NSIS per-machine (`CheckUP Windows Setup 1.4.0.exe`) e portátil (`CheckUP Windows 1.4.0.exe`)
+
+### Principais Entregas
+1. **🔐 Segurança e elevação ([[Arquitetura]]):**
+   - Limpeza de perfil roda sem UAC. Com o app elevado, essas rotinas são recusadas (exit 6).
+   - Pasta de status protegida criada pelo próprio processo elevado.
+   - Cadeia de confiança do core: SHA-256 dos `.ps1` conferido antes de rotina elevada (exit 42 se adulterado).
+   - Renderer isolado (`contextIsolation`, `sandbox`, sem `nodeIntegration`) com `window.checkupAPI` e canais fixos.
+   - Com o app elevado, relatórios, desinstalação de programas do HKCU e rotinas de perfil ficam bloqueados, com mensagens explicativas.
+2. **🧹 Limpeza e registro ([[Catálogo de Rotinas]]):**
+   - Registro: scan, prévia e aplicação só dos itens aprovados. HKLM com UAC e HKCU sem UAC, cada um com backup.
+   - Duplicados: só em Downloads, prévia obrigatória e envio à Lixeira.
+   - Limpeza que não segue junctions e preserva caches do OneDrive e do Office.
+3. **⚡ Lote e status ([[Funcionalidades]]):**
+   - Várias rotinas com um só UAC, progresso real e cancelamento (exit 8).
+   - Status `done`, `partial` ou `error`. Antivírus e Core Isolation lidos de verdade.
+   - Economia medida pelo espaço livre antes e depois. `dns` com flush sem admin.
+   - Abertura com 3 processos PowerShell, no lugar de 6. Otimização sem processos por clique.
+4. **🎨 Design e acessibilidade ([[Design System]]):**
+   - Navegação por teclado, foco visível, modais com foco preso e `prefers-reduced-motion`.
+   - Fonte mínima de 11 px; cinza secundário com contraste 5,0:1.
+   - Tokens únicos de cor (rgba soltos de 359 para 23), fontes e ícones locais, sidebar em trilho abaixo de 1080 px.
+
+### ⚠️ Atenção ao atualizar
+- Remova a tarefa antiga `ProjetoCheckUP_Automatico`. A nova é `CheckUP_Windows_Mensal`.
+- **Não redistribua** os `.exe` 1.2.x e 1.3.0: eles empacotavam dados pessoais (histórico com nome do PC), o cofre, `.agents/` e `.vscode/`.
+- O portátil não tem "Relançar como Administrador". Para rotinas de sistema, use o instalador.
+
+---
+
+## 🏷️ Versão 1.3.0 - *Obsidian Telemetry, 16 Granular Routines & REA Engine*
 
 **Data de Lançamento:** 21 de Setembro de 2026  
-**Status:** ✅ Produção / Estável  
-**Target:** Windows 10 / Windows 11 (64-bit)  
-**Branch:** `feature/stitch-obsidian-telemetry`
-
-### Principais Inovações
-1. **[[Catálogo de Rotinas|16 Opções Individuais de Melhoria & Submódulo REA]]:**
-   - Expansão da aba [[Funcionalidades#central-avançada-de-otimização-aba-otimização|Otimização]] para **16 funções granulares independentes**: `dns`, `temp` (com **Delivery Optimization** e **GPU Shader Cache**), `trim`, `sfc`, `dism`, `winget`, `wupdate`, `winsxs`, `browserclean` (com **GPU Shader Cache** de navegadores), `explorerclean`, `thumbclean`, `regclean`, `duplicates` (pipeline 3 estágios SHA-256), `cloudclean`, `driveraudit` (WHQL COM) e `processfreeze` (**Modo Eficiência EcoQoS** + **Working Set RAM Trimming** via `psapi!EmptyWorkingSet`).
-   - Acionamento via despachante nativo [[Manutenção e Scripts|core/ExecutarRotina.ps1]] e submódulo `core/RotinasLimpeza.ps1` com telemetria JSON assíncrona.
-   - Inclusão de **Saúde da Bateria** (`Win32_Battery` + `powercfg /batteryreport`), **Perfis Inteligentes de Serviços** (*Gamer*, *Equilibrado*, *Economia*) e **Ponto de Restauração One-Click** (`Checkpoint-Computer` + `rstrui.exe`).
-   - Master Card panorâmico 6 em 1 no topo e feedback não-bloqueante com spinners e toasts Dark Glassmorphism.
-
-2. **[[Design System|Obsidian Telemetry (Google Stitch)]]:**
-   - Tipografia tríade de precisão: `Space Grotesk`, `Geist` e `JetBrains Mono`.
-   - Widget Saúde Hero com Gauge Circular SVG (`#healthScoreCircle`), selo `#healthPillText` (`SISTEMA ESTÁVEL`) e botão "Reavaliar" (`#btnRetest`).
-   - Live Load Sensors com amostragem de 1s (~0% CPU) e botão One-Click **"Copiar Specs"** (`#btnCopySpecs`).
-
-3. **[[Manutenção e Scripts#blindagem-de-temporários-temp-e-prevenção-de-auto-deleção-portátil|Blindagem & Resiliência Operacional]]:**
-   - Proteção de diretórios temporários (`-Exclude "*checkup*"`) evitando auto-deleção do executável portátil.
-   - Watchdog de 35s no diagnóstico geral (teste de rede otimizado para ~12s) e timeout de 180s no DISM.
-   - Governança pelo [[Squad Multi-Agentes]] com **6 agentes oficiais** (incluindo `checkup_rea`) e modularização do cofre sob a **Regra das 200 Linhas** (veja [[Histórico de Sprints]]).
+**Status:** ✅ Arquivada  
+- Expansão da aba Otimização para **16 rotinas granulares**, com o submódulo REA `core/RotinasLimpeza.ps1`.
+- Saúde da bateria, perfis de serviços, ponto de restauração One-Click e limpeza de GPU Shader Cache e Delivery Optimization.
+- Design Obsidian Telemetry (Google Stitch): gauge de saúde, Live Load e "Copiar Specs".
+- Blindagem portátil com `-Exclude "*checkup*"`. Watchdogs de 35 s (diagnóstico) e 180 s (DISM).
+- Squad de 6 agentes, com `checkup_rea`.
 
 ---
 
 ## 🏷️ Versão 1.2.0 - *Resiliência de Dashboard & Fallback Nativo*
 
-**Data de Lançamento:** 16 de Setembro de 2026 | **Status:** ✅ Arquivado  
-- **Fallback Nativo de Hardware (`populateBasicHardwareFallback`):** Leitura instantânea via Node.js (`os.cpus()`, `os.totalmem()`, `fs.statfsSync`) garantindo *Zero Broken State*.
-- **Resolução Multi-Caminho & Persistência Dupla:** Suporte a 6 caminhos para `dados_atuais.json` e backup em `%USERPROFILE%\checkup_relatorios`.
-- **Modernização CIM & Single Instance Lock:** Substituição integral de `Get-WmiObject` por `Get-CimInstance` e trava de instância única no [[Arquitetura|main.js]].
+**Data de Lançamento:** 16 de Setembro de 2026 | **Status:** ✅ Arquivada  
+- Fallback nativo de hardware (`populateBasicHardwareFallback`), sem subprocessos.
+- Resolução multi-caminho para `dados_atuais.json` e persistência dupla.
+- Migração de `Get-WmiObject` para `Get-CimInstance` e trava de instância única.
 
 ---
 
 ## 🏷️ Versão 1.1.0 - *Benchmark Nativo & Gestor de Softwares*
 
-**Data de Lançamento:** 04 de Setembro de 2026 | **Status:** ✅ Arquivado  
-- **Benchmark Sequencial de Disco (.NET):** Medição de leitura/gravação (100 MB em MB/s) via `System.IO.FileStream` sem binários externos.
-- **Gestor de Aplicativos & Relatórios HTML/PDF:** Desinstalação silenciosa elevada (`RunAs`) e relatórios autocontidos com impressão em PDF.
+**Data de Lançamento:** 04 de Setembro de 2026 | **Status:** ✅ Arquivada  
+- Benchmark sequencial de disco (.NET, 100 MB).
+- Gestor de aplicativos com desinstalação elevada (`RunAs`) e relatórios HTML/PDF.
 
 ---
 
 ## 🏷️ Versão 1.0.0 - *Lançamento Inicial*
 
-**Data de Lançamento:** 01 de Setembro de 2026 | **Status:** ✅ Arquivado  
-- Dashboard inicial, auditoria `core/checkup.ps1` e rotina automatizada de Manutenção em 6 etapas.
+**Data de Lançamento:** 01 de Setembro de 2026 | **Status:** ✅ Arquivada  
+- Dashboard inicial, auditoria `core/checkup.ps1` e manutenção automatizada em 6 etapas.
 
 ---
 **Navegação:** Voltar para a [[Home]] | Ver [[Catálogo de Rotinas]] | Ver [[Histórico de Sprints]] | Ver [[Funcionalidades]] | Ver [[Arquitetura]]

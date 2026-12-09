@@ -1,59 +1,82 @@
 # 🛠️ Manutenção do Sistema & Scripts Nativos
 
-Grande parte do poder e confiabilidade do **Projeto CheckUP Windows** reside em sua capacidade de acionar as ferramentas oficiais que acompanham o Windows de forma automatizada, assíncrona e segura, cumprindo a regra inviolável de **Zero Executáveis de Terceiros**.
+O **Projeto CheckUP Windows** aciona as ferramentas oficiais do Windows de forma assíncrona e segura, cumprindo a regra inviolável de **zero executáveis de terceiros**.
 
-> 📌 **Documentação Detalhada de Cada Rotina:** Consulte a nota modular **[[Catálogo de Rotinas]]** para a tabela técnica das 16 rotinas, funções de engenharia reversa (`core/RotinasLimpeza.ps1`), limpeza de GPU Shader Cache, Delivery Optimization e Working Set RAM Trimming (EcoQoS).
+> 📌 **Detalhe de cada rotina:** [[Catálogo de Rotinas]] (tabela das 16 rotinas, modos de registro, lote e códigos de saída).
 
 ---
 
 ## 📜 Scripts do Diretório `core/`
 
-1. **`checkup.ps1`:** Script mestre de auditoria 100% modernizado com `Get-CimInstance` (zero `Get-WmiObject`), garantindo compatibilidade estrita com Windows 10/11. Coleta hardware, discos lógicos, controladora de vídeo, sensores térmicos via WMI/CIM, saúde de bateria (`Win32_Battery`), licença digital e processos pesados.
-2. **`ExecutarRotina.ps1`:** Despachante nativo paramétrico de rotinas granulares:
-   - `-Rotina <dns|temp|trim|sfc|dism|winget|wupdate|shield|winsxs|battery|profile|restore|browserclean|explorerclean|thumbclean|regclean|recyclebin|duplicates|cloudclean|driveraudit|processfreeze>`
-   - `-Modo <Equilibrado|Gamer|Economia|criar|abrir>` e `-StatusFile <caminho>`, emitindo telemetria JSON em tempo real.
-3. **`RotinasLimpeza.ps1`:** Submódulo avançado de higienização e performance inspirado na dissecação técnica (REA) do CCleaner e Winapp2.ini, contendo 9 cmdlets especializados 100% nativos (veja detalhes em [[Catálogo de Rotinas]]).
-4. **`PastaStatusElevada.ps1`:** Cria a pasta de status protegida (`%SystemRoot%\Temp\checkup-<32hex>`) usada pelos processos elevados. Usado por `ExecutarRotina.ps1`, `checkup.ps1` e pela manutenção elevada.
-5. **Agendamento:** a tarefa `CheckUP_Windows_Mensal` aponta para um script em `%ProgramData%\CheckUP` criado com `New-CheckupSecureDirectory`, com caminhos absolutos. **Desativados na Onda 1:** `Ferramenta_Reparo.bat`, `ExecutarCheckup.bat`, `CriarTarefa.bat` e `Instalar_Rotina.ps1`. Tarefas antigas devem ser removidas.
+1. **`checkup.ps1`:** script mestre de auditoria com `Get-CimInstance` (zero `Get-WmiObject`). Coleta hardware, discos, vídeo, sensores via WMI/CIM, bateria (`Win32_Battery`), licença e processos pesados. Usa exit 41 se a pasta de status for recusada.
+2. **`ExecutarRotina.ps1`:** despachante paramétrico das rotinas.
+   - `-Rotina <dns|temp|trim|sfc|dism|winget|wupdate|shield|winsxs|battery|profile|restore|restorereg|browserclean|explorerclean|thumbclean|regclean|recyclebin|duplicates|cloudclean|driveraudit|processfreeze|lote>`
+   - `-Modo` (por rotina): `flush` (dns), `user` ou `system` (temp), `apply`, `applyuser` (regclean), `user` (restorereg), `criar` ou `abrir` (restore) etc.
+   - `-StatusFile` e `-StatusDirName`: telemetria JSON em tempo real, com `percent`, e pasta de status protegida.
+   - `-ItemsB64` ou `-ItemsFile` + `-ItemsSha256`: itens aprovados na prévia. Hash divergente = exit 2.
+   - `-Rotina lote`: várias rotinas em um processo, com um único UAC e cancelamento (exit 8).
+3. **`RotinasLimpeza.ps1`:** submódulo de higienização e performance inspirado na dissecação REA do CCleaner e do Winapp2.ini. Reúne os cmdlets especializados (navegadores, Explorer, miniaturas, registro, duplicados, nuvem, drivers, EcoQoS).
+4. **`PastaStatusElevada.ps1`:** cria a pasta de status protegida `%SystemRoot%\Temp\checkup-<32hex>` usada pelos processos elevados. Recusa pasta já existente, reparse point ou dono inesperado.
+5. **Agendamento:** a tarefa `CheckUP_Windows_Mensal` aponta para um script em `%ProgramData%\CheckUP`, criado com `New-CheckupSecureDirectory`, com caminhos absolutos. Desativados: `Ferramenta_Reparo.bat`, `ExecutarCheckup.bat`, `CriarTarefa.bat` e `Instalar_Rotina.ps1`. A tarefa antiga `ProjetoCheckUP_Automatico` deve ser removida.
 
 ---
 
-## ⚡ Resumo das 16 Rotinas Granulares (`core/ExecutarRotina.ps1`)
+## 🧱 Cadeia de Confiança do Core
 
-O painel de **Opções Individuais de Melhoria** na aba [[Funcionalidades#central-avançada-de-otimização-aba-otimização|Otimização]] aciona isoladamente qualquer uma das 16 rotinas principais documentadas em [[Catálogo de Rotinas]]:
+- `npm run manifest:core` (`scripts/gen-core-manifest.js`, roda no build) grava o SHA-256 de cada `.ps1` em `src/main/core-manifest.json`. O arquivo é gitignored e vai dentro do asar.
+- Antes de uma rotina elevada, `coreTrust.js` confere o core em disco e leva os hashes no `-EncodedCommand` aprovado no UAC.
+- O bootstrap elevado copia o core para `%ProgramData%\CheckUP\core`, confere de novo e só então faz o dot-source. Divergência = exit 42; pasta recusada = exit 43.
 
-- **Rede, Temporários & Armazenamento (Cards 1 a 3):**
-  - `dns` (`ipconfig /flushdns` + `netsh winsock/int ip reset`), `temp` (`%TEMP%`, `C:\Windows\Temp`, **Delivery Optimization** e **GPU Shader Cache** DirectX/NVIDIA/AMD com filtro `-Exclude "*checkup*"`) e `trim` (`Optimize-Volume -ReTrim` para SSD/NVMe ou `defrag C: /O` para HDD).
-- **Integridade, Imagem, Pacotes & Update (Cards 4 a 8):**
-  - `sfc` (`sfc /scannow`), `dism` (`DISM /RestoreHealth` com watchdog de 180s), `winget` (`winget upgrade --all`), `wupdate` (reinício de `wuauserv`/`cryptSvc`/`bits` e limpeza de `SoftwareDistribution`) e `winsxs` (`DISM /StartComponentCleanup /ResetBase` + limpeza WER/CBS).
-- **Higienização Profunda REA (Cards 9 a 12):**
-  - `browserclean` (caches e **GPU Shader Cache** Chromium/Gecko), `explorerclean` (MRU, `Recent` e Jump Lists), `thumbclean` (renovação segura de `thumbcache_*.db` e `iconcache_*.db`) e `regclean` (remoção segura de chaves órfãs `SharedDLLs`, `App Paths`, `MuiCache`, `Uninstall` validadas com `Test-Path`).
-- **Módulos Avançados de Sistema & Performance (Cards 13 a 16):**
-  - `duplicates` (scanner em 3 estágios: tamanho -> pre-hash 8KB -> SHA-256), `cloudclean` (caches OneDrive, Google Drive e Dropbox), `driveraudit` (falhas PnP + catálogo WHQL via COM `Microsoft.Update.Session`) e `processfreeze` (**Modo Eficiência EcoQoS**, **Working Set RAM Trimming** via `psapi!EmptyWorkingSet` e suspensão `ntdll!NtSuspendProcess`).
+---
+
+## 🧪 Validação, Testes & Pacote
+
+| Comando | O que faz |
+| :--- | :--- |
+| `npm run validate` | `scripts/validate-qa.js`: seções 1 a 4 (sintaxe, contratos, invariantes da Onda 1 e coerência). |
+| `npm run test:core` | `scripts/test-core-contracts.ps1`: contratos do core (exit 41 com pasta de status recusada, exit 2 com `-ItemsSha256` divergente e outros). |
+| `npm run test:main` | `scripts/test-main-contracts.js`: contratos do processo principal. |
+| `scripts/test-static-coherence.js` | Verificação estática de coerência do projeto. |
+| `scripts/smoke-electron.js` | Sobe o Electron invisível, com `-TimeoutSec`. |
+| `npm run build` | Ícone, manifesto do core e `electron-builder --win` (NSIS e portátil). |
+| `npm run verify:package` | Reprova o asar com dados pessoais, arquivos internos ou fuses fora do padrão. |
+| `npm run icons:subset` | Gera o subset de Material Symbols (`scripts/icons/subset-icons.py`). |
+
+**Fuses do Electron:** `runAsNode` off, `enableNodeCliInspectArguments` off, `enableNodeOptionsEnvironmentVariable` off, integridade do asar e `onlyLoadAppFromAsar` on.
+
+---
+
+## ⚡ Resumo das 16 Rotinas (`core/ExecutarRotina.ps1`)
+
+- **Rede, temporários e armazenamento:** `dns` (flush sem admin; reset com admin), `temp` (`%TEMP%`, `C:\Windows\Temp`, Delivery Optimization, GPU Shader Cache) e `trim`.
+- **Integridade, imagem, pacotes e update:** `sfc`, `dism` (watchdog de 180 s), `winget`, `wupdate` e `winsxs`.
+- **Higienização REA:** `browserclean`, `explorerclean`, `thumbclean` e `regclean` (scan, prévia e aplicação com backup, HKLM ou HKCU).
+- **Módulos avançados:** `duplicates` (prévia e Lixeira), `cloudclean`, `driveraudit` (só leitura) e `processfreeze` (EcoQoS e RAM trimming).
 
 ---
 
 ## 🛡️ Blindagem de Temporários (`%TEMP%`) e Prevenção de Auto-Deleção Portátil
 
-Em builds portáteis (`target: portable`), o Electron descompacta o runtime em `$env:LOCALAPPDATA\Temp\checkup-windows`.
-- **Regra Inviolável de Proteção:** toda rotina de limpeza de temporários aplica o filtro `-Exclude "*checkup*"` para impedir erros de ICU (`Invalid file descriptor to ICU data received`).
-- **Remoção:** scripts gerados não usam `Remove-Item -Recurse` (no PS 5.1 ele segue junctions). A remoção é item a item, com checagem da cadeia de ancestrais. A validação `npm run validate` bloqueia o padrão.
+Em builds portáteis (`target: portable`), o Electron extrai o runtime em `%TEMP%\checkup-windows`.
+- **Regra inviolável:** toda rotina de temporários aplica `-Exclude "*checkup*"`, para evitar erros de ICU (`Invalid file descriptor to ICU data received`).
+- **Remoção item a item:** scripts gerados não usam `Remove-Item -Recurse`, porque o PS 5.1 segue junctions. Cada item é checado com a cadeia de ancestrais. `npm run validate` bloqueia o padrão proibido.
 
 ---
 
-## ⚡ Benchmark Nativo de Armazenamento (SSD & HDD)
+## ⚡ Benchmark Nativo de Armazenamento
 
-Implementa medição sequencial de I/O de alta precisão diretamente em PowerShell e .NET nativo (`System.IO.FileStream` e `System.Diagnostics.Stopwatch`):
-1. Cria um arquivo temporário de 100 MB em `$env:TEMP\checkup_bench.tmp` com bloco `try/finally` garantindo `fs.Dispose()`.
-2. Grava e lê um buffer contínuo de 1 MB por 100 iterações com `FileOptions.WriteThrough` ativado (contornando cache em RAM).
-3. Calcula as taxas reais em MB/s (`100 / tempoDecorridoEmSegundos`) e remove o arquivo temporário imediatamente.
+Medição sequencial em PowerShell e .NET (`System.IO.FileStream`, `Stopwatch`), **sem cache**:
+1. Cria um arquivo de 100 MB em `%LOCALAPPDATA%\CheckUP\bench`, com `try/finally` garantindo o `Dispose`.
+2. Grava e lê blocos de 1 MB com `NO_BUFFERING` e `WRITE_THROUGH`, para contornar o cache do Windows.
+3. Calcula MB/s e remove o arquivo ao fim.
 
 ---
 
-## 🔐 Elevação Administrativa Assíncrona (UAC) & Base64 UTF-16LE
+## 🔐 Elevação Assíncrona (UAC) & Base64 UTF-16LE
 
-1. **Elevação Isolada (`RunAs`):** A [[Arquitetura]] inicia o Electron sem exigir UAC imediato. Quando uma rotina administrativa é solicitada, o app dispara `Start-Process -Verb RunAs`. O status é lido da pasta protegida `checkup-<32hex>` (ver [[Arquitetura]]), e não mais de `%TEMP%`. Não se usa `cmd /c` com RunAs nem `icacls /T`.
-2. **Sanitização com Base64 UTF-16LE:** Chamadas diretas utilizam `runPowerShellEncoded(script, callback)`, serializando o script em `utf16le` Base64 (`-EncodedCommand`) para blindagem total contra interpolação do `cmd.exe`.
+1. **Elevação isolada:** o app abre sem UAC. Quando uma rotina elevada é pedida, o processo elevado é iniciado com `Start-Process -Verb RunAs`, sem `cmd /c`. O status volta pela pasta protegida `checkup-<32hex>` (ver [[Arquitetura]]), e não por `%TEMP%`.
+2. **Sanitização:** chamadas diretas usam `runPowerShellEncoded`, que serializa o script em UTF-16LE Base64 (`-EncodedCommand`). Assim o `cmd.exe` não interpola nada.
+3. **Proibições:** `icacls /T`, `.bat` previsível em `%TEMP%` seguido de RunAs e DLLs em `core/` (validadas por `npm run validate`).
 
 ---
 **Navegação:** Voltar para a [[Home]] | Ver [[Catálogo de Rotinas]] | Ver [[Arquitetura]] | Ver [[Funcionalidades]] | Ver [[Squad Multi-Agentes]]

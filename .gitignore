@@ -12,3 +12,6 @@ core/historico/
 
 # Obsidian workspace cache
 **/.obsidian/workspace*.json
+# Gerado no build (scripts/gen-core-manifest.js)
+src/main/core-manifest.json
+__pycache__/

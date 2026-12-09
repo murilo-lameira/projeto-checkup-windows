@@ -1,6 +1,8 @@
 # 🏗️ Arquitetura Técnica do Sistema & Engenharia
 
-O **Projeto CheckUP Windows** é uma aplicação desktop desenvolvida sobre o framework [Electron](https://www.electronjs.org/), integrando uma interface reativa em JavaScript/CSS com motores nativos PowerShell, WMI/CIM, COM e P/Invoke Win32 do Microsoft Windows.
+O **Projeto CheckUP Windows** é uma aplicação desktop sobre o [Electron](https://www.electronjs.org/). A interface roda isolada, e toda operação de sistema passa por um processo principal que conversa com o PowerShell nativo, WMI/CIM, COM e P/Invoke Win32 do Windows.
+
+> **Versão documentada:** 1.4.0. Regras travadas em `memory.md` (seções 2 e 7).
 
 ---
 
@@ -8,72 +10,97 @@ O **Projeto CheckUP Windows** é uma aplicação desktop desenvolvida sobre o fr
 
 ```text
 ┌────────────────────────────────────────────────────────────────┐
-│                  INTERFACE VISUAL (RENDERER)                   │
-│  HTML5 + Obsidian Telemetry (Stitch) + ApexCharts (Offline)    │
-│  src/index.html | src/renderer.js | src/style.css             │
+│                 RENDERER (sandbox, sem Node)                   │
+│  src/index.html | src/style.css | src/renderer/*.js            │
+│  Só fala com window.checkupAPI (src/preload.js)                │
 └──────────────────────────────┬─────────────────────────────────┘
-                               │ IPC & APIs Síncronas do Node.js
+                               │ IPC: canais fixos (invoke) + push
 ┌──────────────────────────────▼─────────────────────────────────┐
-│                     MAIN PROCESS (ELECTRON)                    │
-│  Ciclo de vida blindado, Single Instance Lock, shell.openPath  │
-│  main.js | package.json (extraResources & build portable)      │
+│                  PROCESSO PRINCIPAL (Electron)                 │
+│  main.js: janela, navegação, ciclo de vida                     │
+│  src/main/: ipc.js, routines.js, operations.js, elevatedOps.js,│
+│  programs.js, snapshot.js, telemetry.js, audit.js, coreTrust.js│
 └──────────────────────────────┬─────────────────────────────────┘
-                               │ child_process (Base64 UTF-16LE)
+                               │ powershell.exe (caminho absoluto, -EncodedCommand)
 ┌──────────────────────────────▼─────────────────────────────────┐
-│               CAMADA DE SISTEMA, POWERSHELL & REA              │
-│  CIM Puro (Get-CimInstance), COM, P/Invoke (psapi / ntdll)     │
-│  Benchmark (.NET FileStream), 16 Rotinas Granulares, SFC, DISM │
+│                  CAMADA NATIVA (PowerShell 5.1)                │
 │  core/checkup.ps1 | core/ExecutarRotina.ps1 | RotinasLimpeza   │
+│  CIM (Get-CimInstance), P/Invoke (psapi, ntdll, kernel32), COM │
 └────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## ⚡ Modelo de Telemetria Híbrida (~0% CPU)
+## 🪟 Janela e Isolamento do Renderer (`main.js`)
 
-1. **Telemetria Contínua em Tempo Real (0ms de latência de processo):**
-   - **Cálculo de CPU:** Delta de ticks entre amostras de `os.cpus()` (*user*, *system* e *idle*).
-   - **Memória RAM:** Lida diretamente via `os.totalmem()` e `os.freemem()`.
-   - **Tráfego de Rede:** Coletado em ~30ms usando `netstat -e`, eliminando a criação contínua de subprocessos PowerShell em segundo plano.
-2. **Diagnóstico Profundo & Despachante de 16 Rotinas Sob Demanda:**
-   - Leitura térmica via WMI/CIM (sem DLL de terceiros), S.M.A.R.T., bateria (`Win32_Battery`) e as **16 rotinas de manutenção** (detalhadas em [[Catálogo de Rotinas]]) são acionadas sob demanda via `core/ExecutarRotina.ps1` e `core/RotinasLimpeza.ps1`.
-   - Inclui limpeza de **GPU Shader Cache**, **Delivery Optimization** e **Working Set RAM Trimming** (`psapi!EmptyWorkingSet`) no Modo Eficiência (EcoQoS).
+- **Preferências:** `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, `webSecurity: true`, `webviewTag: false`.
+- **Tamanho:** 1100 x 700 inicial; mínimo **760 x 560**.
+- **Navegação:** só a URL exata de `index.html` é aceita. `will-navigate` e `will-redirect` bloqueiam o resto, e `setWindowOpenHandler` nega popups.
+- **Preload:** `src/preload.js` expõe **somente** `window.checkupAPI`, objeto congelado com 33 funções (32 canais `invoke` fixos e `onTelemetry`). Não existe mais `checkupBridge`.
+- **Política de conteúdo (CSP):** sem domínios externos e sem `file:`.
 
 ---
 
-## 🔄 Resiliência de Telemetria & Fallback Nativo (v1.2.0 – v1.3.0)
+## 🧭 Processo Principal (`src/main/`)
 
-1. **Resolução Multi-Caminho (`resolveDadosAtuaisJsonPath`):**
-   - Varre de forma ordenada: `relatorios/`, `core/relatorios/`, `process.cwd()/relatorios`, diretório do executável portátil, `%USERPROFILE%\checkup_relatorios` e `%TEMP%\checkup_relatorios`, garantindo persistência dupla mesmo após limpezas profundas.
-2. **Fallback Nativo Instantâneo (`populateBasicHardwareFallback`):**
-   - Garante *Zero Broken State* na primeira execução: mapeia CPU (`os.cpus()`), RAM total (`os.totalmem()`), edição Windows 10/11 (`os.release()`), licença digital e varredura rápida de volumes A–Z via `fs.statfsSync()` com gráficos radiais [[Design System|ApexCharts]].
-3. **Blindagem Portátil Contra Auto-Deleção (`%TEMP%`):**
-   - O executável portátil roda descompactado em `%TEMP%\checkup-windows`. Todas as rotinas de limpeza aplicam obrigatoriamente `-Exclude "*checkup*"` para preservar binários e DLLs em uso.
-
----
-
-## 🚀 Blindagem de Inicialização & Ciclo de Vida (`main.js`)
-
-1. **Isolamento de `ELECTRON_RUN_AS_NODE`:** Reinicia transparentemente uma instância desacoplada caso terminais ou IDEs injetem a flag.
-2. **Single Instance Lock:** `app.requestSingleInstanceLock()` impede múltiplas cópias concorrentes e foca a janela ativa.
-3. **Log Diagnóstico Persistente:** Registra eventos de ciclo de vida e exceções em `%USERPROFILE%\checkup_app.log`.
-4. **Exibição Garantida da Janela:** Ativação no evento `ready-to-show` com fallback de segurança em `1500ms`.
+| Módulo | Responsabilidade |
+| :--- | :--- |
+| `ipc.js` | Checagem do remetente, validação estrita de argumentos e reserva síncrona do `jobId` antes de qualquer `await`. |
+| `routines.js` | Jobs de rotinas, modo lote, progresso e cancelamento (sentinela `cancel\cancel.flag`). |
+| `operations.js` / `elevatedOps.js` | Operações do perfil (sem elevação) e operações que exigem Administrador. |
+| `ps.js` | Única porta de entrada para `powershell.exe`, sempre por caminho absoluto. |
+| `snapshot.js` | Um PowerShell de prefetch para identidade, segurança, disco, bateria, processos, inicialização e desperdício, com cache por TTL. |
+| `telemetry.js` | PowerShell persistente de telemetria, pausado com a janela oculta ou minimizada. |
+| `audit.js` | Auditoria em JSONL: `%LOCALAPPDATA%\CheckUP\auditoria.jsonl`. |
+| `coreTrust.js` | Cadeia de confiança do core (ver abaixo). |
+| `programs.js` | Inventário e desinstalação de programas. |
 
 ---
 
-## 🛡️ Elevação Administrativa (UAC), Segurança & Offline-First
+## 🖼️ Renderer (`src/renderer/`)
 
-- **Princípio da Onda 1:** processo elevado não lê nem grava em pasta controlada pelo usuário. Limpeza de perfil roda sem elevação e recusa rodar elevada (exit 6).
-- **Contrato de status:** o renderer sorteia `checkup-<32 hex>` e passa só o nome e o SID do usuário. O processo elevado cria `%SystemRoot%\Temp\<nome>` com ACL (SYSTEM e Administradores: total; usuário: leitura) via `core/PastaStatusElevada.ps1`, e a apaga no fim. Recusa com exit 41 se a pasta já existir ou for reparse point.
-- **Códigos de saída:** 5 = falta de admin; 6 = rotina de perfil com app elevado; 41 = pasta de status recusada; 2 = parâmetros ou itens recusados.
-- **Elevação:** o app é relançado como Administrador só quando uma rotina elevada é pedida (`relaunch-as-admin`). O status volta por essa pasta protegida, não por `%TEMP%` do usuário.
-- **Imunidade a Injeção de Comandos:** Argumentos dinâmicos utilizam `-EncodedCommand` em Base64 UTF-16LE e sanitização estrita.
-- **100% Offline-First:** `src/assets/vendor/apexcharts.min.js` local e exportação de relatórios HTML autocontidos com impressão PDF.
+Um módulo por área: `boot` (inicialização), `core` (utilitários compartilhados), `acessibilidade` (foco, teclado e modais), `dashboard-dados` e `dashboard-telemetria`, `dialogos`, `historico`, `manutencao`, `perfis-bateria-agendamento`, `processos-otimizacao`, `programas-relatorio` e `rotinas`. O antigo `src/renderer.js` foi removido.
 
 ---
 
-## 👥 Governança pelos 6 Agentes Oficiais
-A arquitetura é mantida pelo [[Squad Multi-Agentes]] (`checkup_dev`, `checkup_ui_ux`, `checkup_qa`, `checkup_reviewer`, `checkup_doc` e `checkup_rea`), combinando engenharia reversa nativa, auditoria contra `memory.md` e validação sintática (`npm run validate`).
+## ⚡ Modelo de Telemetria (~0% CPU)
+
+1. **Contínua:** CPU por delta de `os.cpus()` e RAM por `os.totalmem()` e `os.freemem()`. Não há processo PowerShell a cada amostra. A abertura não chama mais `netstat` (Onda 2).
+2. **Sob demanda:** diagnóstico (`core/checkup.ps1`), bateria, sensores e rotinas. Um PowerShell de prefetch atende a abertura, em vez de vários.
+3. **Pausa:** a telemetria para com a janela minimizada ou oculta. Com a janela minimizada, nenhum processo fica ativo.
+
+---
+
+## 🔄 Resiliência & Fallback
+
+- **Fallback nativo (`populateBasicHardwareFallback`):** CPU, RAM, SO e volumes A–Z (`fs.statfsSync`) aparecem antes da primeira varredura. Zero Broken State.
+- **Persistência do relatório:** salvo em `%USERPROFILE%\checkup_relatorios` quando o app não está elevado. Com o app elevado, a exportação para o perfil é recusada.
+- **Blindagem portátil:** o `.exe` portátil roda extraído em `%TEMP%\checkup-windows`. Toda limpeza de temporários usa `-Exclude "*checkup*"`.
+
+---
+
+## 🛡️ Elevação, Segurança e Cadeia de Confiança
+
+- **Princípio:** processo elevado não lê nem grava em pasta controlada pelo usuário. Rotinas de perfil recusam rodar elevadas (exit 6).
+- **Contrato de status:** o renderer sorteia `checkup-<32 hex>` e passa só o nome e o SID. O processo elevado cria `%SystemRoot%\Temp\<nome>` com ACL própria (`core/PastaStatusElevada.ps1`) e a apaga no fim. Recusa com exit 41.
+- **Cadeia de confiança do core:** `npm run manifest:core` grava o SHA-256 dos `.ps1` em `src/main/core-manifest.json`. Antes de uma rotina elevada, o main confere o core em disco e leva os hashes no `-EncodedCommand` aprovado no UAC. O bootstrap elevado copia o core para `%ProgramData%\CheckUP\core` e confere antes do dot-source (exit 42 se adulterado; exit 43 se a pasta for recusada).
+- **Relançamento:** `relaunch-as-admin` é recusado no portátil. No instalador, o relançamento funciona e o status volta pela pasta protegida.
+- **Imunidade a injeção:** argumentos dinâmicos vão por `-EncodedCommand` (Base64 UTF-16LE), com validação estrita.
+- **Códigos de saída:** 0, 1, 2, 5, 6, 8, 41, 42, 43 e 1223. Lista completa em `memory.md`, seção 7.
+
+---
+
+## 🔒 Offline-First & Fontes Locais
+
+- **ApexCharts:** `src/assets/vendor/apexcharts.min.js`, empacotado localmente.
+- **Fontes:** Space Grotesk, Geist e JetBrains Mono via `@fontsource`, em `src/assets/fonts/`. Não há requisição a Google Fonts.
+- **Ícones:** Material Symbols em subset de ~18 KB (`npm run icons:subset`).
+
+---
+
+## 👥 Governança pelos 6 Agentes
+
+A arquitetura é mantida pelo [[Squad Multi-Agentes]] (`checkup_dev`, `checkup_ui_ux`, `checkup_qa`, `checkup_reviewer`, `checkup_doc` e `checkup_rea`). O processo combina engenharia reversa nativa, auditoria contra `memory.md` e testes automatizados.
 
 ---
 **Navegação:** Voltar para a [[Home]] | Ver [[Catálogo de Rotinas]] | Ver [[Funcionalidades]] | Ver [[Design System]] | Ver [[Manutenção e Scripts]]

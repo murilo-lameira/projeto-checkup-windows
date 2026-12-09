@@ -1,90 +1,117 @@
 # 📋 Backlog - Otimizações e Melhorias do CheckUP
 
-Este backlog rastreia as entregas recentes e a evolução contínua do **Projeto CheckUP Windows**.
-> 📜 **Memória Histórica:** o detalhamento das Fases 1 a 8 está em **[[Histórico de Sprints]]** (`Check Up/Histórico de Sprints.md`). Decisões travadas da Onda 1 estão em `memory.md` (seção 7).
+Este backlog rastreia as entregas do **Projeto CheckUP Windows**. A versão **1.4.0** fecha o backlog de desenvolvimento: as Ondas 1 a 3, o Lote 1 do core e as correções da revisão estão concluídos.
+> 📜 **Memória Histórica:** o detalhamento das Fases 1 a 12 está em **[[Histórico de Sprints]]** (`Check Up/Histórico de Sprints.md`). Decisões travadas estão em `memory.md` (seção 7).
 
 ---
 
-## 🗂️ Resumo Consolidado (Fases 1 a 10 - Concluídas)
+## 🗂️ Resumo Consolidado (Fases 1 a 12 - Concluídas)
 
-- [x] **Fases 1 a 5:** módulos base, offline-first (`apexcharts.min.js` local), telemetria 0% CPU, benchmark e relatórios HTML/PDF, despachante `core/ExecutarRotina.ps1`, 16 rotinas granulares, WinSxS, bateria e perfis de serviços.
-- [x] **Fases 6 a 8 (v1.3.0):** agente `checkup_rea`, submódulo `core/RotinasLimpeza.ps1` (CCleaner REA), duplicados, nuvem, drivers, EcoQoS, Squad de 6 agentes e Obsidian modular.
-- [x] **Fase 9 e 10:** hardening de elevação UAC, ponto de partida de isolamento via `src/preload.js`, rollback `.reg` e `.gitattributes` com LF.
+- [x] **Fases 1 a 5:** módulos base, offline-first, telemetria 0% CPU, benchmark, relatórios HTML/PDF, despachante `core/ExecutarRotina.ps1`, 16 rotinas granulares, WinSxS, bateria e perfis de serviços.
+- [x] **Fases 6 a 8 (v1.3.0):** agente `checkup_rea`, `core/RotinasLimpeza.ps1`, duplicados, nuvem, drivers, EcoQoS, Squad de 6 agentes e Obsidian modular.
+- [x] **Fases 9 e 10:** hardening de elevação UAC, rollback `.reg` e `.gitattributes` com LF.
+- [x] **Fase 11 (Onda 1 de segurança):** princípio "processo elevado não toca pasta do usuário" (ver abaixo).
+- [x] **Fase 12 (1.4.0):** Lote 1 do core, Ondas 2 e 3, correções da revisão, cadeia de confiança do core e build endurecido.
 
 ---
 
-## 🛡️ Fase 11: Onda 1 de Segurança (1.4.0 em preparação)
+## 🛡️ Fase 11: Onda 1 de Segurança (concluída na 1.4.0)
 
-> Aprovada pelo dono. Versão `package.json` continua em **1.3.0**; o bump para 1.4.0 é decisão do dono.
-
-### Princípio: processo elevado não toca pasta do usuário
 - [x] Rotinas de perfil recusam rodar elevadas (exit 6, `requiresNoAdmin`): `temp -Modo user`, `browserclean`, `explorerclean`, `thumbclean`, `cloudclean`, `duplicates`, `battery`, `recyclebin`.
-- [x] Rotinas elevadas gravam status em `%SystemRoot%\Temp\checkup-<32hex>` criada pelo próprio elevado (`core/PastaStatusElevada.ps1`, ACL Admins/SYSTEM total, SID do usuário só leitura), apagada no fim.
-- [x] Códigos de saída padronizados: 5 = falta de admin, 6 = rotina de perfil com app elevado, 41 = pasta de status recusada, 2 = parâmetros/itens recusados.
-
-### Limpador de registro
-- [x] Scan por padrão; prévia na UI; `apply` só com os itens aprovados (`-ItemsB64` ou `-ItemsFile` + `-ItemsSha256`).
-- [x] Apenas HKLM; backup `reg export` obrigatório em `%ProgramData%\CheckUP\Backups\Registry` (manifesto v3 com SHA-256).
-- [x] `restorereg` só lê essa pasta protegida, com whitelist e cabeçalhos conferidos. Backups antigos em `%LOCALAPPDATA%` não são mais restaurados.
-
-### Limpeza de arquivos
-- [x] Não segue junctions (cadeia inteira de ancestrais é checada); `-Exclude *checkup*` mantido.
-- [x] `temp` não esvazia mais a Lixeira nem o Prefetch; `cloudclean` não apaga `content_cache` nem `OfficeFileCache`.
-- [x] DISM sem watchdog; duplicados corrigido; driveraudit sem dispositivos fantasma.
-
-### Interface
-- [x] Selos de risco (Seguro / Atenção / Irreversível) e confirmação antes de rotinas destrutivas (`ROUTINE_RISK` em `src/renderer.js`).
-- [x] Diálogo acessível; timeouts por rotina com aviso "ainda em execução"; temporários em duas fases.
-- [x] Botões de perfil desabilitados quando o app está elevado.
-
-### Agendamento
-- [x] Script em `%ProgramData%\CheckUP` com pasta protegida (`New-CheckupSecureDirectory`); tarefa `CheckUP_Windows_Mensal` com caminhos absolutos.
-- [x] `CriarTarefa.bat`, `Instalar_Rotina.ps1`, `Ferramenta_Reparo.bat` e `ExecutarCheckup.bat` desativados.
-- [ ] Aviso ao usuário para remover/reagendar tarefas antigas (verificar texto final na UI).
-
-### Dependências, build e segurança geral
-- [x] Electron `^44.11.6`, electron-builder `^26.18.0`.
-- [x] CSP em `src/index.html`; navegação restrita (`will-navigate`); `get-file-icon` sem UNC/rede; `relaunch-as-admin` corrigido; denylist de processos críticos.
-- [x] `core/lib/` (28 DLLs de terceiros) removida; `relatorios/**` saiu do pacote (`extraResources` = só `core/**`).
-- [x] `systeminformation` removido de `dependencies`.
-- [x] `core/*.ps1` em UTF-8 **com BOM** e CRLF (necessário ao PowerShell 5.1); `.md` seguem sem BOM e LF.
-- [x] `npm run validate` ganhou a seção 4 (invariantes da Onda 1: BOM, tarefa SYSTEM em pasta do usuário, `.bat` em TEMP, DLLs em `core/`, versão, CSP, `Remove-Item -Recurse`, `cmd /c` com RunAs, `icacls /T`).
+- [x] Rotinas elevadas gravam status em `%SystemRoot%\Temp\checkup-<32hex>`, criada pelo próprio elevado (`core/PastaStatusElevada.ps1`), apagada no fim.
+- [x] Limpador de registro com prévia e apply só dos itens aprovados; só HKLM; backup `reg export` em `%ProgramData%\CheckUP\Backups\Registry` (manifesto v3, SHA-256).
+- [x] Limpeza de arquivos sem seguir junctions; `temp` não esvazia Lixeira nem Prefetch; `cloudclean` não apaga `content_cache` nem `OfficeFileCache`.
+- [x] Selos de risco e confirmação antes de rotinas destrutivas; timeouts por rotina com aviso "ainda em execução".
+- [x] Agendamento em `%ProgramData%\CheckUP` com pasta protegida; tarefa `CheckUP_Windows_Mensal`; `.bat` e `Instalar_Rotina.ps1` desativados.
+- [x] Electron `^44.11.6` e electron-builder `^26.18.0`; CSP; `core/lib/` (28 DLLs) removida; `relatorios/**` fora do pacote.
 
 ---
 
-## 🔴 Pendências (após a Onda 1)
+## 🚀 Fase 12: Lote 1, Ondas 2 e 3 e correções da revisão (1.4.0)
 
-- [ ] **(a) Isolamento do renderer:** migrar para `contextIsolation: true` + `sandbox`, com IPC por rotina. Hoje `main.js` usa `nodeIntegration: true` e `contextIsolation: false`; `src/preload.js` só expõe `checkupBridge` (`getFileIcon`, `relaunchAsAdmin`) pelo fallback `window.checkupBridge`. Não há `checkupAPI` nem whitelist de canais.
-- [ ] **(b) Integridade dos scripts do core:** no build portable, `core/` fica em pasta gravável. Conferir hash no build ou usar instalador per-machine.
-- [ ] **(c) Corrida teórica** em `C:\Windows\Temp` no `Remove-CheckupFsEntrySafe`.
-- [ ] **(d) Limpeza de chaves órfãs do HKCU:** hoje só aparecem na prévia.
-- [ ] **(e) Fontes e ícones locais (offline-first):** remover `fonts.googleapis.com` / `fonts.gstatic.com` da CSP e empacotar as fontes.
-- [ ] **(f) Ondas 2 e 3 da revisão:** Onda 2 (status honestos, telemetria persistente, desempenho de inicialização); Onda 3 (design system, acessibilidade).
-- [ ] **(g) Mapeamento de rotinas sem selo:** `profile`, `restore` e `shield` não aparecem em `ROUTINE_RISK`; definir nível de risco e confirmação.
-- [ ] **(h) Restringir `-StatusReaderSid`** (`core/PastaStatusElevada.ps1:26`): hoje aceita grupos (ex.: S-1-1-0, S-1-5-32-545). Limitar a `S-1-5-21-*` e conferir contra a identidade do processo.
-- [ ] **(i) Limpeza no catch da pasta de status:** se a checagem pós-criação falhar, a pasta vazia fica em `C:\Windows\Temp`. Apagar no `catch`.
-- [ ] **(j) Testes isolados:** exit 41 (pasta de status recusada) e hash errado em `-ItemsFile` (`-ItemsSha256` divergente), usando rotina inofensiva.
-- [ ] **(k) Base de confiança dos dot-sources elevados:** a gravabilidade da pasta de instalação continua sendo a premissa dos scripts carregados por ponto (dot-source) em processo elevado. Só vira fechado junto com o item (b).
-- [ ] **(h2) Bump de versão** para 1.4.0 (`package.json`, `memory.md`, `RELEASE_NOTES.md`), decisão do dono.
+### Lote 1 (core)
+- [x] Remoção por handle (`FILE_FLAG_OPEN_REPARSE_POINT`, `GetFinalPathNameByHandle`, `FileDispositionInfoEx`) contra corrida de arquivos.
+- [x] `regclean -Modo applyuser` (HKCU, sem elevação) e `restorereg -Modo user`, com backups em `%LOCALAPPDATA%\CheckUP\Backups\RegistryUser` (manifesto v3 com SHA-256).
+- [x] `-StatusReaderSid` só aceita `S-1-5-21-*` de perfil local; senão exit 41.
+- [x] Pasta de status vazia apagada se a checagem pós-criação falhar.
+- [x] Testes: `npm run test:core`, `npm run test:main`, `scripts/test-static-coherence.js`, `scripts/smoke-electron.js`.
 
-### ✅ Checklist manual com UAC (antes do release)
-- [ ] `regclean` apply (com itens aprovados) e depois `restorereg` a partir de `%ProgramData%\CheckUP\Backups\Registry`.
-- [ ] `temp` nas duas fases (usuário sem UAC; sistema com UAC).
-- [ ] Agendar e remover a tarefa; conferir a ACL de `C:\ProgramData\CheckUP`.
-- [ ] Diagnóstico elevado: o relatório deve ser importado para `%USERPROFILE%\checkup_relatorios`.
-- [ ] Desinstalar programa: entrada HKCU sem UAC; entrada HKLM com UAC.
+### Ondas 2 e 3
+- [x] Status honestos (`done`, `partial`, `error`); antivírus e Core Isolation reais; saúde "Sem diagnóstico" no lugar do 92 fixo.
+- [x] Lote de rotinas com um único UAC, progresso real e `item_i.json`.
+- [x] Cancelamento por `cancel\cancel.flag` e `jobId` (exit 8).
+- [x] Duplicados com prévia (scan, aprovação, Lixeira; só `Downloads`; `ItemsFile` + `ItemsSha256`).
+- [x] Economia medida pelo espaço livre antes e depois; `dns -Modo flush` sem admin; TRIM no volume do sistema.
+- [x] Benchmark sem cache (`NO_BUFFERING` e `WRITE_THROUGH`).
+- [x] Manutenção e tarefa mensal pelo lote `temp:system,sfc,dism,trim`.
+- [x] Bug antigo corrigido: `$preview` contra `-Preview` nos duplicados.
+- [x] Desempenho: 6 para 3 PowerShell na abertura; 0 processos por clique na Otimização; sem `netstat`; 0 processos com app minimizado.
+- [x] Acessibilidade: `:focus-visible`, abas e perfis por teclado, modais com focus trap, Esc e `inert`, `prefers-reduced-motion`, fonte mínima 11 px.
+- [x] Contraste: `--text-subtle` `#8f8e96` (5,0:1), substituindo `#71717a`.
+- [x] Design system: tokens em `:root` (rgba soltos de 359 para 23); blur da Otimização de 67 para 2; sidebar vira trilho abaixo de 1080 px; gráficos com `updateSeries`.
+- [x] Fontes e ícones locais (`@fontsource`, Material Symbols em subset); CSP sem domínios externos.
+
+### Correções da revisão
+- [x] Com app elevado não grava nem abre nada no perfil (relatório e relatório de bateria recusados; diagnóstico, agendamento, auditoria e log só em memória).
+- [x] Desinstalação de entrada HKCU bloqueada com app elevado.
+- [x] "Relançar como Administrador" desativado no portátil (usar o instalador).
+- [x] Encerrar processo confere nome, hora de criação e PPL pelo mesmo handle; denylist com Defender e antivírus comuns.
+- [x] Relatório exportado salvo em `%USERPROFILE%\checkup_relatorios`.
+- [x] Mensagens novas na UI: Exportação Indisponível, Desinstalação Bloqueada, Versão Portátil, Processo Mudou.
+
+### Cadeia de confiança e build
+- [x] `scripts/gen-core-manifest.js` (`npm run manifest:core`, roda no build) grava o SHA-256 dos `.ps1` em `src/main/core-manifest.json`.
+- [x] O bootstrap elevado cria `%ProgramData%\CheckUP\core`, copia e confere (exit 42 adulterado, exit 43 pasta recusada) antes do dot-source. Fecha as pendências de integridade do core e da base de confiança.
+- [x] `npm run verify:package` reprova asar com dados pessoais, arquivos internos ou fuses errados.
+- [x] Build: NSIS perMachine, portable, `build.files` em whitelist e fuses ativos.
+- [x] Versão `1.4.0` em `package.json`.
+
+---
+
+## 🔴 Pendências residuais (abertas na 1.4.0)
+
+Itens que a revisão deixou em aberto e que não bloqueiam a release.
+
+- [ ] **Log do app elevado** fica só em memória. Não há registro persistente de diagnósticos feitos como Administrador.
+- [ ] **Histórico do perfil** não aparece com o app elevado, porque o processo elevado não lê o perfil do usuário.
+- [ ] **Usuários Entra ID** (`S-1-12-*`) são recusados na pasta de status elevada.
+- [ ] **Risco residual do portátil:** malware do mesmo usuário pode alterar o app antes do launch. O instalador per-machine fecha esse risco.
+- [ ] **Contraste do cobre:** `#cf663f` tem 4,31:1 no canto mais claro do fundo, abaixo de 4,5:1 (WCAG AA) para texto pequeno.
+- [ ] **Revisão cruzada do Gemini** falha por timeout. O modelo de reserva `gemini-4-argon-high` não existe mais.
+- [x] **AGENTS.md** citava `rgba(24, 24, 27, 0.82)`, que não existe no CSS. Corrigido para `rgba(19, 23, 34, 0.72)` (`--surface-card`), com aprovação do dono.
+
+---
+
+## ✅ Checklist manual com UAC (antes de distribuir a 1.4.0)
+
+Testes que dependem de interação real com UAC e com o Windows. Nenhum foi executado pela documentação.
+
+- [ ] Instalar o NSIS (pede UAC, Program Files) e abrir sem UAC.
+- [ ] Portátil abre e não se apaga.
+- [ ] Lote `temp(user)` + `sfc` + `dism` com um só UAC e progresso real.
+- [ ] Lote misto com UAC negado resulta em status parcial.
+- [ ] App como Administrador pula rotinas de perfil (exit 6) e bloqueia exportação e desinstalação HKCU.
+- [ ] Cancelar lote longo (exit 8); cancelar duas vezes sem erro.
+- [ ] `regclean` HKCU sem UAC, com backup em `%LOCALAPPDATA%\CheckUP\Backups\RegistryUser`; `regclean` HKLM com UAC, com backup em `%ProgramData%\CheckUP\Backups\Registry`; restaurar os dois.
+- [ ] Duplicados em Downloads com arquivos de teste: a prévia não apaga; aplicar manda para a Lixeira; cópia mantida não pode ser aprovada.
+- [ ] Telemetria pausa com a janela minimizada.
+- [ ] Auditoria lista as rotinas executadas.
+- [ ] Navegação só por teclado.
+- [ ] Janela estreita (760 px) e reduzir movimento.
 - [ ] Usuário com apóstrofo ou acento no nome (`C:\Users\...`) em todas as rotinas.
+- [ ] Agendar e remover a tarefa; conferir a ACL de `C:\ProgramData\CheckUP`.
+- [ ] Remover a tarefa antiga `ProjetoCheckUP_Automatico` pelo aviso da UI.
 - [ ] Abrir o app como Administrador e confirmar que os botões de perfil ficam desativados.
 
 ---
 
 ## 🟢 Fases 6 a 10 (resumo)
 
-- [x] **Fase 6 (REA / CCleaner):** `checkup_rea`, `core/RotinasLimpeza.ps1`, correção da trava de diagnóstico (watchdog 35s, teste de velocidade 3.5s).
+- [x] **Fase 6 (REA / CCleaner):** `checkup_rea`, `core/RotinasLimpeza.ps1`, correção da trava de diagnóstico (watchdog de 35 s, teste de velocidade de 3,5 s).
 - [x] **Fase 7 (módulos avançados):** duplicados em 3 estágios, limpeza de nuvem, auditoria de drivers WHQL, EcoQoS e RAM trimming.
 - [x] **Fase 8 (revisão v1.3.0):** GPU shader cache, Delivery Optimization, notas modulares do Obsidian.
 - [x] **Fase 9 (hardening):** gate `Test-CheckupAdminPrivilege`, sem download de LibreHardwareMonitor, contrato JSON com métricas, selo de privilégio.
-- [x] **Fase 10 (v1.4.0 base):** `src/preload.js`, auto-elevação UAC, rollback `.reg`, Pixel Agents e `.gitattributes`. O rollback `.reg` desta fase usava `%USERPROFILE%\checkup_relatorios` e foi substituído pela Onda 1.
+- [x] **Fase 10:** `src/preload.js`, auto-elevação UAC, rollback `.reg`, Pixel Agents e `.gitattributes`.
 
 ---
 **Navegação:** ⬅️ Ver [[Histórico de Sprints]] | [[Releases]] | [[Home]] | Regras em `memory.md`

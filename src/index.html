@@ -3,12 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: file:; connect-src 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'">
     <title>CheckUP Windows</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -16,12 +12,12 @@
     <div class="app-layout">
         
         <!-- SIDEBAR LATERAL ESQUERDA -->
-        <div class="sidebar">
+        <div class="sidebar" id="appSidebar" aria-label="Painel de ações">
             <div class="card side-card">
                 <!-- Branding Header Stitch -->
                 <div class="sidebar-brand">
                     <div class="brand-badge">
-                        <span class="material-symbols-outlined brand-icon">verified_user</span>
+                        <span aria-hidden="true" class="material-symbols-outlined brand-icon">verified_user</span>
                     </div>
                     <div class="brand-text">
                         <span class="brand-title font-display">CheckUP</span>
@@ -29,17 +25,22 @@
                     </div>
                 </div>
 
+                <!-- Trilho de ícones (janela estreita): expande o painel completo por cima do conteúdo -->
+                <button id="btnSidebarToggle" class="sidebar-rail-toggle" type="button" aria-expanded="false" aria-controls="appSidebar" aria-label="Expandir painel lateral" title="Expandir painel lateral">
+                    <span aria-hidden="true" class="material-symbols-outlined">left_panel_open</span>
+                </button>
+
                 <!-- Ações Principais -->
-                <button id="btnCheckup" class="btn-copper btn-hero-action">
-                    <span class="material-symbols-outlined">play_arrow</span>
+                <button id="btnCheckup" class="btn-copper btn-hero-action" title="Executar Diagnóstico">
+                    <span aria-hidden="true" class="material-symbols-outlined">play_arrow</span>
                     <span>Executar Diagnóstico</span>
                 </button>
-                <button id="btnFullMaintenance" class="btn-copper">
-                    <span class="material-symbols-outlined">build</span>
+                <button id="btnFullMaintenance" class="btn-copper" title="Manutenção Completa">
+                    <span aria-hidden="true" class="material-symbols-outlined">build</span>
                     <span>Manutenção Completa</span>
                 </button>
-                <button id="btnExportReport" class="btn-copper">
-                    <span class="material-symbols-outlined">description</span>
+                <button id="btnExportReport" class="btn-copper" title="Exportar Relatório">
+                    <span aria-hidden="true" class="material-symbols-outlined">description</span>
                     <span>Exportar Relatório</span>
                 </button>
                 
@@ -74,7 +75,7 @@
                         <input type="time" id="scheduleTime" class="glass-input" value="09:00">
                     </div>
                     <button id="btnSchedule" class="btn-copper" style="width: 100%;">
-                        <span class="material-symbols-outlined" style="font-size: 15px; margin-right: 4px;">schedule</span>
+                        <span aria-hidden="true" class="material-symbols-outlined" style="font-size: 15px; margin-right: 4px;">schedule</span>
                         Agendar CheckUP
                     </button>
                 </div>
@@ -87,9 +88,9 @@
             <!-- Top Header & Navigation -->
             <header class="top-header">
                 <div class="header-left">
-                    <span class="material-symbols-outlined header-app-icon">speed</span>
+                    <span aria-hidden="true" class="material-symbols-outlined header-app-icon">speed</span>
                     <span class="header-title font-mono">CheckUP Windows</span>
-                    <span class="header-divider">|</span>
+                    <span class="header-divider" aria-hidden="true">|</span>
                     <span class="header-version font-mono">v2.4 Pro</span>
                     <div class="header-badge-os">
                         <span class="status-beacon-emerald"></span>
@@ -98,11 +99,11 @@
                 </div>
                 <div class="header-actions">
                     <button id="btnQuickMaint" class="btn-quick-header" title="Disparar Manutenção">
-                        <span class="material-symbols-outlined">bolt</span>
+                        <span aria-hidden="true" class="material-symbols-outlined">bolt</span>
                         <span>Manutenção Rápida</span>
                     </button>
                     <button id="btnHeaderExport" class="btn-quick-header" title="Exportar PDF">
-                        <span class="material-symbols-outlined">download</span>
+                        <span aria-hidden="true" class="material-symbols-outlined">download</span>
                         <span>Exportar</span>
                     </button>
                 </div>
@@ -110,20 +111,20 @@
 
             <!-- Abas de Navegação -->
             <nav class="top-nav" role="tablist" aria-label="Navegação Principal">
-                <button class="nav-tab active" role="tab" aria-selected="true" data-target="dashboardPage">
-                    <span class="material-symbols-outlined nav-icon">space_dashboard</span>
+                <button class="nav-tab active" role="tab" id="tab-dashboardPage" aria-selected="true" aria-controls="dashboardPage" tabindex="0" data-target="dashboardPage">
+                    <span aria-hidden="true" class="material-symbols-outlined nav-icon">space_dashboard</span>
                     Dashboard
                 </button>
-                <button class="nav-tab" role="tab" aria-selected="false" data-target="historicoPage">
-                    <span class="material-symbols-outlined nav-icon">history</span>
+                <button class="nav-tab" role="tab" id="tab-historicoPage" aria-selected="false" aria-controls="historicoPage" tabindex="-1" data-target="historicoPage">
+                    <span aria-hidden="true" class="material-symbols-outlined nav-icon">history</span>
                     Histórico
                 </button>
-                <button class="nav-tab" role="tab" aria-selected="false" data-target="programasPage">
-                    <span class="material-symbols-outlined nav-icon">apps_outage</span>
+                <button class="nav-tab" role="tab" id="tab-programasPage" aria-selected="false" aria-controls="programasPage" tabindex="-1" data-target="programasPage">
+                    <span aria-hidden="true" class="material-symbols-outlined nav-icon">apps_outage</span>
                     Programas
                 </button>
-                <button class="nav-tab" role="tab" aria-selected="false" data-target="otimizacaoPage">
-                    <span class="material-symbols-outlined nav-icon">tune</span>
+                <button class="nav-tab" role="tab" id="tab-otimizacaoPage" aria-selected="false" aria-controls="otimizacaoPage" tabindex="-1" data-target="otimizacaoPage">
+                    <span aria-hidden="true" class="material-symbols-outlined nav-icon">tune</span>
                     Otimização
                 </button>
             </nav>
@@ -131,7 +132,7 @@
             <div class="page-container">
                 
                 <!-- PÁGINA 1: DASHBOARD (6 COLUNAS ADAPTADO DO STITCH) -->
-                <div class="dashboard-grid page-view" id="dashboardPage">
+                <div class="dashboard-grid page-view" id="dashboardPage" role="tabpanel" aria-labelledby="tab-dashboardPage">
                     
                     <!-- LINHA 1: HERO TELEMETRY -->
                     <!-- Card 1: Saúde Geral do Sistema (span 2) -->
@@ -149,25 +150,25 @@
                             <div class="health-ring-wrapper">
                                 <svg class="health-ring-svg" viewBox="0 0 100 100">
                                     <circle class="health-ring-bg" cx="50" cy="50" r="42" fill="none" stroke-width="8"></circle>
-                                    <circle id="healthScoreCircle" class="health-ring-progress" cx="50" cy="50" r="42" fill="none" stroke-dasharray="264" stroke-dashoffset="21" stroke-linecap="round" stroke-width="8"></circle>
+                                    <circle id="healthScoreCircle" class="health-ring-progress" cx="50" cy="50" r="42" fill="none" stroke-dasharray="264" stroke-dashoffset="264" stroke-linecap="round" stroke-width="8"></circle>
                                 </svg>
                                 <div class="health-ring-center">
-                                    <span class="health-score-number font-display" id="healthScoreNumber">92</span>
+                                    <span class="health-score-number font-display" id="healthScoreNumber">--</span>
                                     <span class="health-score-total font-mono">/100</span>
                                 </div>
                             </div>
 
                             <div class="health-hero-info">
-                                <span id="healthBadgeStatus" class="health-badge-status badge-success">● Excelente</span>
-                                <div id="healthStatus" class="health-status-title font-display">Sistema Estável &amp; Seguro</div>
-                                <div id="healthDetails" class="health-details-sub font-body">0 erros críticos detectados nas últimas 48h.</div>
+                                <span id="healthBadgeStatus" class="health-badge-status badge-warning">● Sem diagnóstico</span>
+                                <div id="healthStatus" class="health-status-title font-display">Sem diagnóstico ainda</div>
+                                <div id="healthDetails" class="health-details-sub font-body">Rode o diagnóstico para calcular a nota de saúde.</div>
                             </div>
                         </div>
 
                         <div class="health-card-footer">
                             <span class="health-telemetry-pill">
-                                <span class="material-symbols-outlined text-emerald" style="font-size: 16px;">verified</span>
-                                <span id="healthPillText">Integridade do Sistema: Estável</span>
+                                <span aria-hidden="true" class="material-symbols-outlined text-emerald" style="font-size: 16px;">verified</span>
+                                <span id="healthPillText">Integridade do Sistema: não avaliada</span>
                             </span>
                             <button id="btnRetest" class="btn-retest-link font-mono" type="button">Reavaliar</button>
                         </div>
@@ -218,7 +219,7 @@
                                     <div class="metric-card-header">
                                         <span class="sensor-dot dot-disk"></span>
                                         <span class="metric-label font-mono">SSD</span>
-                                        <span class="metric-temp font-mono" style="color: #10b981;">SMART</span>
+                                        <span class="metric-temp font-mono" style="color: var(--emerald-healthy);">SMART</span>
                                     </div>
                                     <strong class="metric-val font-display" id="insightDiskValue">--%</strong>
                                     <span class="metric-sub font-mono" id="radDiskVal">Espaço Livre</span>
@@ -247,11 +248,11 @@
 
                         <div class="net-speed-grid">
                             <div class="net-speed-card">
-                                <span class="caption-caps"><span class="material-symbols-outlined icon-cyan">arrow_downward</span> Down</span>
+                                <span class="caption-caps"><span aria-hidden="true" class="material-symbols-outlined icon-cyan">arrow_downward</span> Down</span>
                                 <strong class="net-speed-val font-mono" id="valNetSpeed">--</strong>
                             </div>
                             <div class="net-speed-card">
-                                <span class="caption-caps"><span class="material-symbols-outlined icon-emerald">arrow_upward</span> Up</span>
+                                <span class="caption-caps"><span aria-hidden="true" class="material-symbols-outlined icon-emerald">arrow_upward</span> Up</span>
                                 <strong class="net-speed-val font-mono" id="valNetUpSpeed">Ativo</strong>
                             </div>
                         </div>
@@ -278,7 +279,7 @@
                             <div class="deepclean-chart-container">
                                 <div id="deepCleanChart"></div>
                                 <div class="deepclean-chart-center">
-                                    <span class="material-symbols-outlined text-copper" style="font-size: 26px;">delete_sweep</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined text-copper" style="font-size: 26px;">delete_sweep</span>
                                     <span class="deepclean-center-sub font-mono">Cache</span>
                                 </div>
                             </div>
@@ -310,7 +311,7 @@
                                 <strong id="wastedSpaceText" class="deepclean-total-value font-display">Calculando...</strong>
                             </div>
                             <button id="btnDeepClean" class="btn-copper btn-deepclean-action" title="Eliminar Caches e Arquivos Temporários">
-                                <span class="material-symbols-outlined" style="font-size: 16px;">clean_hands</span>
+                                <span aria-hidden="true" class="material-symbols-outlined" style="font-size: 16px;">clean_hands</span>
                                 <span>Otimizar &amp; Limpar Agora</span>
                             </button>
                         </div>
@@ -331,7 +332,7 @@
                             <!-- Item 1: Boot Startups -->
                             <div class="rec-item">
                                 <div class="rec-item-icon rec-icon-orange">
-                                    <span class="material-symbols-outlined">apps_outage</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">apps_outage</span>
                                 </div>
                                 <div class="rec-item-info">
                                     <div class="rec-item-top">
@@ -342,14 +343,14 @@
                                 </div>
                                 <button class="btn-rec-action" id="btnRecStartup" type="button">
                                     <span>Gerenciar</span>
-                                    <span class="material-symbols-outlined">chevron_right</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">chevron_right</span>
                                 </button>
                             </div>
 
                             <!-- Item 2: Plano de Energia -->
                             <div class="rec-item">
                                 <div class="rec-item-icon rec-icon-emerald">
-                                    <span class="material-symbols-outlined">bolt</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">bolt</span>
                                 </div>
                                 <div class="rec-item-info">
                                     <div class="rec-item-top">
@@ -360,14 +361,14 @@
                                 </div>
                                 <button class="btn-rec-action" id="btnRecEnergy" type="button">
                                     <span>Otimizar</span>
-                                    <span class="material-symbols-outlined">chevron_right</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">chevron_right</span>
                                 </button>
                             </div>
 
                             <!-- Item 3: Defesa do Windows -->
                             <div class="rec-item">
                                 <div class="rec-item-icon rec-icon-cyan">
-                                    <span class="material-symbols-outlined">security_update_good</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">security_update_good</span>
                                 </div>
                                 <div class="rec-item-info">
                                     <div class="rec-item-top">
@@ -378,7 +379,7 @@
                                 </div>
                                 <button class="btn-rec-action" id="btnRecShield" type="button">
                                     <span>Verificar</span>
-                                    <span class="material-symbols-outlined">chevron_right</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">chevron_right</span>
                                 </button>
                             </div>
                         </div>
@@ -397,7 +398,7 @@
                                 <span class="status-beacon-emerald"></span>
                             </div>
                             <button id="btnCopySpecs" class="btn-copy-specs font-mono" title="Copiar todas as especificações">
-                                <span class="material-symbols-outlined" style="font-size: 15px;">content_copy</span>
+                                <span aria-hidden="true" class="material-symbols-outlined" style="font-size: 15px;">content_copy</span>
                                 <span>Copiar Specs</span>
                             </button>
                         </div>
@@ -405,42 +406,42 @@
                         <div class="hardware-grid">
                             <div class="hardware-row">
                                 <div class="hw-label">
-                                    <span class="material-symbols-outlined hw-icon">memory</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined hw-icon">memory</span>
                                     <span>Processador</span>
                                 </div>
                                 <strong id="hardwareCpu" class="font-mono">--</strong>
                             </div>
                             <div class="hardware-row">
                                 <div class="hw-label">
-                                    <span class="material-symbols-outlined hw-icon">developer_board</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined hw-icon">developer_board</span>
                                     <span>Memória RAM</span>
                                 </div>
                                 <strong id="hardwareRam" class="font-mono">--</strong>
                             </div>
                             <div class="hardware-row">
                                 <div class="hw-label">
-                                    <span class="material-symbols-outlined hw-icon">videogame_asset</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined hw-icon">videogame_asset</span>
                                     <span>Placa de vídeo</span>
                                 </div>
                                 <strong id="hardwareGpu" class="font-mono">--</strong>
                             </div>
                             <div class="hardware-row">
                                 <div class="hw-label">
-                                    <span class="material-symbols-outlined hw-icon">grid_view</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined hw-icon">grid_view</span>
                                     <span>Placa-mãe</span>
                                 </div>
                                 <strong id="hardwareMotherboard" class="font-mono">--</strong>
                             </div>
                             <div class="hardware-row">
                                 <div class="hw-label">
-                                    <span class="material-symbols-outlined hw-icon">laptop_windows</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined hw-icon">laptop_windows</span>
                                     <span>Sistema Operacional</span>
                                 </div>
                                 <strong id="hardwareOS" class="font-mono">--</strong>
                             </div>
                             <div class="hardware-row">
                                 <div class="hw-label">
-                                    <span class="material-symbols-outlined hw-icon">key</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined hw-icon">key</span>
                                     <span>Licença Win</span>
                                 </div>
                                 <div class="hw-license-badge">
@@ -450,14 +451,14 @@
                             </div>
                             <div class="hardware-row" id="hwBatteryRow">
                                 <div class="hw-label">
-                                    <span class="material-symbols-outlined hw-icon">battery_charging_full</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined hw-icon">battery_charging_full</span>
                                     <span>Bateria / Energia</span>
                                 </div>
                                 <div class="hw-battery-badge-wrap">
                                     <span class="status-beacon-emerald" id="valBatteryBeacon"></span>
                                     <strong id="hardwareBattery" class="font-mono">--</strong>
-                                    <button id="btnOpenBatteryModal" class="btn-battery-trigger" title="Ver Detalhes e Saúde da Bateria">
-                                        <span class="material-symbols-outlined">analytics</span>
+                                    <button id="btnOpenBatteryModal" class="btn-battery-trigger" title="Ver Detalhes e Saúde da Bateria" aria-label="Ver Detalhes e Saúde da Bateria">
+                                        <span aria-hidden="true" class="material-symbols-outlined">analytics</span>
                                     </button>
                                 </div>
                             </div>
@@ -503,7 +504,7 @@
                             </div>
                             <div class="uptime-body">
                                 <div class="uptime-icon-wrap">
-                                    <span class="material-symbols-outlined icon-cyan">timer</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined icon-cyan">timer</span>
                                 </div>
                                 <div class="uptime-text">
                                     <div class="uptime-metric font-display" id="valUptime">--</div>
@@ -519,7 +520,7 @@
                         <div class="panel-header-row">
                             <span class="caption-caps">Maior Consumo de Memória (RAM)</span>
                             <button id="btnRefreshProcesses" class="btn-copper btn-tiny" title="Atualizar Processos">
-                                <span class="material-symbols-outlined" style="font-size: 13px;">sync</span>
+                                <span aria-hidden="true" class="material-symbols-outlined" style="font-size: 13px;">sync</span>
                                 <span>Atualizar</span>
                             </button>
                         </div>
@@ -542,7 +543,7 @@
                 </div>
 
                 <!-- PÁGINA 2: HISTÓRICO (DOIS GRÁFICOS) -->
-                <div class="dashboard-grid page-view" id="historicoPage" style="display: none;">
+                <div class="dashboard-grid page-view" id="historicoPage" role="tabpanel" aria-labelledby="tab-historicoPage" style="display: none;">
                     
                     <div class="glass-panel" style="display: flex; flex-direction: column; min-height: 280px; padding: 15px 25px;">
                         <h3 style="margin-bottom: -10px; z-index: 10;">Desempenho Bruto (CPU vs RAM)</h3>
@@ -557,15 +558,15 @@
                 </div>
  
                 <!-- PÁGINA 3: GESTOR E DESINSTALADOR DE PROGRAMAS -->
-                <div class="dashboard-grid page-view" id="programasPage" style="display: none;">
+                <div class="dashboard-grid page-view" id="programasPage" role="tabpanel" aria-labelledby="tab-programasPage" style="display: none;">
                     <div class="glass-panel programs-panel" style="grid-column: 1 / -1; min-height: 580px; padding: 20px 24px;">
                         <div class="programs-header-row">
                             <div class="programs-title-block">
                                 <div style="display: flex; align-items: center; gap: 8px;">
                                     <span style="font-size: 18px;">📦</span>
-                                    <h3 style="margin: 0; font-size: 14px; color: #f4f4f5; text-transform: uppercase; letter-spacing: 0.8px;">Gestor de Aplicativos Instalados</h3>
+                                    <h3 style="margin: 0; font-size: 14px; color: var(--text-primary); text-transform: uppercase; letter-spacing: 0.8px;">Gestor de Aplicativos Instalados</h3>
                                 </div>
-                                <p style="margin: 4px 0 0 0; font-size: 12px; color: #8a888c;">Localize programas instalados no Windows e execute desinstalações limpas e silenciosas.</p>
+                                <p style="margin: 4px 0 0 0; font-size: 12px; color: var(--text-subtle);">Localize programas instalados no Windows e execute desinstalações limpas e silenciosas.</p>
                             </div>
                             <div class="programs-search-wrapper">
                                 <div class="search-input-box">
@@ -604,7 +605,7 @@
                 </div>
 
                 <!-- PÁGINA 4: OTIMIZAÇÃO -->
-                <div class="dashboard-grid page-view" id="otimizacaoPage" style="display: none;">
+                <div class="dashboard-grid page-view" id="otimizacaoPage" role="tabpanel" aria-labelledby="tab-otimizacaoPage" style="display: none;">
                     
                     <!-- MASTER CARD: Checkup & Manutenção Geral (6 em 1) -->
                     <div class="glass-panel opt-master-panel">
@@ -618,7 +619,7 @@
                             </div>
                             <div class="opt-master-action">
                                 <button id="btnTriggerFullMaint" class="btn-copper btn-hero-action">
-                                    <span class="material-symbols-outlined">rocket_launch</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">rocket_launch</span>
                                     <span>Executar Manutenção Completa</span>
                                 </button>
                             </div>
@@ -640,7 +641,7 @@
                             <div class="opt-single-card">
                                 <div class="opt-single-top">
                                     <div class="opt-single-icon-wrap">
-                                        <span class="material-symbols-outlined text-copper">language</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined text-copper">language</span>
                                     </div>
                                     <span class="opt-badge-time font-mono">~2s</span>
                                 </div>
@@ -648,7 +649,7 @@
                                 <p class="opt-single-desc">Limpa o cache de resolução DNS e redefine a pilha de sockets TCP/IP do Windows.</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleDns">
                                     <span class="btn-text">Executar</span>
-                                    <span class="material-symbols-outlined">play_arrow</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">play_arrow</span>
                                 </button>
                             </div>
 
@@ -656,7 +657,7 @@
                             <div class="opt-single-card">
                                 <div class="opt-single-top">
                                     <div class="opt-single-icon-wrap">
-                                        <span class="material-symbols-outlined text-copper">delete_sweep</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined text-copper">delete_sweep</span>
                                     </div>
                                     <span class="opt-badge-time font-mono">~5s</span>
                                 </div>
@@ -664,7 +665,7 @@
                                 <p class="opt-single-desc">Elimina arquivos temporários em %TEMP% e Windows Temp (arquivos em uso e do CheckUP são preservados).</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleTemp">
                                     <span class="btn-text">Limpar</span>
-                                    <span class="material-symbols-outlined">play_arrow</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">play_arrow</span>
                                 </button>
                             </div>
 
@@ -672,7 +673,7 @@
                             <div class="opt-single-card">
                                 <div class="opt-single-top">
                                     <div class="opt-single-icon-wrap">
-                                        <span class="material-symbols-outlined text-copper">speed</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined text-copper">speed</span>
                                     </div>
                                     <span class="opt-badge-time font-mono">~4s</span>
                                 </div>
@@ -680,7 +681,7 @@
                                 <p class="opt-single-desc">Envia instrução ReTrim para liberar blocos ociosos e restaurar a taxa de gravação.</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleTrim">
                                     <span class="btn-text">Otimizar</span>
-                                    <span class="material-symbols-outlined">play_arrow</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">play_arrow</span>
                                 </button>
                             </div>
 
@@ -688,7 +689,7 @@
                             <div class="opt-single-card">
                                 <div class="opt-single-top">
                                     <div class="opt-single-icon-wrap">
-                                        <span class="material-symbols-outlined text-copper">verified_user</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined text-copper">verified_user</span>
                                     </div>
                                     <span class="opt-badge-time font-mono">3-5 min</span>
                                 </div>
@@ -696,7 +697,7 @@
                                 <p class="opt-single-desc">Varre arquivos protegidos do Windows (sfc /scannow) e repara cópias danificadas.</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleSfc">
                                     <span class="btn-text">Verificar</span>
-                                    <span class="material-symbols-outlined">play_arrow</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">play_arrow</span>
                                 </button>
                             </div>
 
@@ -704,7 +705,7 @@
                             <div class="opt-single-card">
                                 <div class="opt-single-top">
                                     <div class="opt-single-icon-wrap">
-                                        <span class="material-symbols-outlined text-copper">build_circle</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined text-copper">build_circle</span>
                                     </div>
                                     <span class="opt-badge-time font-mono">5-8 min</span>
                                 </div>
@@ -712,7 +713,7 @@
                                 <p class="opt-single-desc">Restaura a integridade do repositório de componentes do Windows via DISM.</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleDism">
                                     <span class="btn-text">Restaurar</span>
-                                    <span class="material-symbols-outlined">play_arrow</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">play_arrow</span>
                                 </button>
                             </div>
 
@@ -720,7 +721,7 @@
                             <div class="opt-single-card">
                                 <div class="opt-single-top">
                                     <div class="opt-single-icon-wrap">
-                                        <span class="material-symbols-outlined text-copper">system_update</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined text-copper">system_update</span>
                                     </div>
                                     <span class="opt-badge-time font-mono">1-3 min</span>
                                 </div>
@@ -728,7 +729,7 @@
                                 <p class="opt-single-desc">Pesquisa e atualiza programas instalados no sistema via Windows Package Manager (Winget).</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleWinget">
                                     <span class="btn-text">Atualizar</span>
-                                    <span class="material-symbols-outlined">play_arrow</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">play_arrow</span>
                                 </button>
                             </div>
 
@@ -736,7 +737,7 @@
                             <div class="opt-single-card">
                                 <div class="opt-single-top">
                                     <div class="opt-single-icon-wrap">
-                                        <span class="material-symbols-outlined text-copper">sync_problem</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined text-copper">sync_problem</span>
                                     </div>
                                     <span class="opt-badge-time font-mono">~15s</span>
                                 </div>
@@ -744,7 +745,7 @@
                                 <p class="opt-single-desc">Destrava os serviços de atualização e limpa a pasta SoftwareDistribution corrompida.</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleWUpdate">
                                     <span class="btn-text">Destravar</span>
-                                    <span class="material-symbols-outlined">play_arrow</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">play_arrow</span>
                                 </button>
                             </div>
 
@@ -752,7 +753,7 @@
                             <div class="opt-single-card">
                                 <div class="opt-single-top">
                                     <div class="opt-single-icon-wrap">
-                                        <span class="material-symbols-outlined text-copper">cleaning_services</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined text-copper">cleaning_services</span>
                                     </div>
                                     <span class="opt-badge-time font-mono">3-8 min</span>
                                 </div>
@@ -760,7 +761,7 @@
                                 <p class="opt-single-desc">Remove versões obsoletas de componentes e reduz o volume do repositório WinSxS via DISM.</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleWinsxs">
                                     <span class="btn-text">Limpar WinSxS</span>
-                                    <span class="material-symbols-outlined">play_arrow</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">play_arrow</span>
                                 </button>
                             </div>
 
@@ -768,7 +769,7 @@
                             <div class="opt-single-card">
                                 <div class="opt-single-top">
                                     <div class="opt-single-icon-wrap">
-                                        <span class="material-symbols-outlined text-copper">language</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined text-copper">language</span>
                                     </div>
                                     <span class="opt-badge-time font-mono">~10s</span>
                                 </div>
@@ -776,7 +777,7 @@
                                 <p class="opt-single-desc">Higieniza caches de renderização, GPU e bytecode de Edge, Chrome, Brave, Opera e Firefox.</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleBrowserClean">
                                     <span class="btn-text">Limpar Navegadores</span>
-                                    <span class="material-symbols-outlined">play_arrow</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">play_arrow</span>
                                 </button>
                             </div>
 
@@ -784,7 +785,7 @@
                             <div class="opt-single-card">
                                 <div class="opt-single-top">
                                     <div class="opt-single-icon-wrap">
-                                        <span class="material-symbols-outlined text-copper">history</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined text-copper">history</span>
                                     </div>
                                     <span class="opt-badge-time font-mono">~5s</span>
                                 </div>
@@ -792,7 +793,7 @@
                                 <p class="opt-single-desc">Apaga arquivos recentes, Jump Lists da barra de tarefas, histórico do Executar e caixas de diálogo.</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleExplorerClean">
                                     <span class="btn-text">Limpar Histórico</span>
-                                    <span class="material-symbols-outlined">play_arrow</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">play_arrow</span>
                                 </button>
                             </div>
 
@@ -800,7 +801,7 @@
                             <div class="opt-single-card">
                                 <div class="opt-single-top">
                                     <div class="opt-single-icon-wrap">
-                                        <span class="material-symbols-outlined text-copper">photo_library</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined text-copper">photo_library</span>
                                     </div>
                                     <span class="opt-badge-time font-mono">~10s</span>
                                 </div>
@@ -808,7 +809,7 @@
                                 <p class="opt-single-desc">Esvazia bancos de dados corrompidos de prévias e ícones (Thumbcache), recuperando espaço e agilidade.</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleThumbClean">
                                     <span class="btn-text">Limpar Miniaturas</span>
-                                    <span class="material-symbols-outlined">play_arrow</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">play_arrow</span>
                                 </button>
                             </div>
 
@@ -816,7 +817,7 @@
                             <div class="opt-single-card">
                                 <div class="opt-single-top">
                                     <div class="opt-single-icon-wrap">
-                                        <span class="material-symbols-outlined text-copper">app_registration</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined text-copper">app_registration</span>
                                     </div>
                                     <span class="opt-badge-time font-mono">~15s</span>
                                 </div>
@@ -825,10 +826,10 @@
                                 <div style="display: flex; gap: 6px; width: 100%; margin-top: auto;">
                                     <button class="btn-copper btn-single-action" id="btnSingleRegClean" style="flex: 1;">
                                         <span class="btn-text">Limpar Registro</span>
-                                        <span class="material-symbols-outlined">play_arrow</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined">play_arrow</span>
                                     </button>
-                                    <button class="btn-copper btn-single-action" id="btnSingleRegRestore" title="Restaurar último backup do Registro" style="flex: 0 0 auto; padding: 0 10px; background: rgba(255,255,255,0.06); border-color: rgba(207,102,63,0.35);">
-                                        <span class="material-symbols-outlined" style="font-size: 16px;">restore</span>
+                                    <button class="btn-copper btn-single-action" id="btnSingleRegRestore" title="Restaurar último backup do Registro" aria-label="Restaurar último backup do Registro" style="flex: 0 0 auto; padding: 0 10px; background: var(--white-06); border-color: var(--copper-35);">
+                                        <span aria-hidden="true" class="material-symbols-outlined" style="font-size: 16px;">restore</span>
                                     </button>
                                 </div>
                             </div>
@@ -837,7 +838,7 @@
                             <div class="opt-single-card">
                                 <div class="opt-single-top">
                                     <div class="opt-single-icon-wrap">
-                                        <span class="material-symbols-outlined text-copper">content_copy</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined text-copper">content_copy</span>
                                     </div>
                                     <span class="opt-badge-time font-mono">~5s</span>
                                 </div>
@@ -845,7 +846,7 @@
                                 <p class="opt-single-desc">Varredura com hash criptográfico SHA-256 para encontrar e auditar arquivos idênticos na pasta Downloads.</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleDuplicates">
                                     <span class="btn-text">Localizar Duplicados</span>
-                                    <span class="material-symbols-outlined">play_arrow</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">play_arrow</span>
                                 </button>
                             </div>
 
@@ -853,7 +854,7 @@
                             <div class="opt-single-card">
                                 <div class="opt-single-top">
                                     <div class="opt-single-icon-wrap">
-                                        <span class="material-symbols-outlined text-copper">cloud_sync</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined text-copper">cloud_sync</span>
                                     </div>
                                     <span class="opt-badge-time font-mono">~10s</span>
                                 </div>
@@ -861,7 +862,7 @@
                                 <p class="opt-single-desc">Purga caches locais e logs de sincronização do OneDrive, Google Drive e Dropbox sem tocar nos seus arquivos.</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleCloudClean">
                                     <span class="btn-text">Limpar Nuvem</span>
-                                    <span class="material-symbols-outlined">play_arrow</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">play_arrow</span>
                                 </button>
                             </div>
 
@@ -869,7 +870,7 @@
                             <div class="opt-single-card">
                                 <div class="opt-single-top">
                                     <div class="opt-single-icon-wrap">
-                                        <span class="material-symbols-outlined text-copper">memory</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined text-copper">memory</span>
                                     </div>
                                     <span class="opt-badge-time font-mono">~20s</span>
                                 </div>
@@ -877,7 +878,7 @@
                                 <p class="opt-single-desc">Identifica falhas no Gerenciador de Dispositivos e consulta drivers homologados (WHQL) no Windows Update.</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleDriverAudit">
                                     <span class="btn-text">Auditar Drivers</span>
-                                    <span class="material-symbols-outlined">play_arrow</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">play_arrow</span>
                                 </button>
                             </div>
 
@@ -885,7 +886,7 @@
                             <div class="opt-single-card">
                                 <div class="opt-single-top">
                                     <div class="opt-single-icon-wrap">
-                                        <span class="material-symbols-outlined text-copper">bolt</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined text-copper">bolt</span>
                                     </div>
                                     <span class="opt-badge-time font-mono">~3s</span>
                                 </div>
@@ -893,7 +894,7 @@
                                 <p class="opt-single-desc">Aplica Modo Eficiência e prioridade ociosa em processos vorazes em segundo plano (Spotify, Discord, etc.).</p>
                                 <button class="btn-copper btn-single-action" id="btnSingleProcessFreeze">
                                     <span class="btn-text">Ativar EcoQoS</span>
-                                    <span class="material-symbols-outlined">play_arrow</span>
+                                    <span aria-hidden="true" class="material-symbols-outlined">play_arrow</span>
                                 </button>
                             </div>
                         </div>
@@ -907,17 +908,19 @@
                                 <span class="caption-caps">Perfis de Serviços do Windows</span>
                                 <span class="status-beacon-emerald"></span>
                             </div>
-                            <span id="activeServiceProfileBadge" class="profile-badge-active font-mono">Equilibrado</span>
+                            <div class="opt-single-top-meta" data-risk-slot="profile">
+                                <span id="activeServiceProfileBadge" class="profile-badge-active font-mono">Equilibrado</span>
+                            </div>
                         </div>
-                        <p style="margin: 0 0 14px 0; font-size: 11px; color: #8a888c; line-height: 1.4;">Ajuste em 1 clique o comportamento dos serviços e plano de energia do Windows.</p>
+                        <p style="margin: 0 0 14px 0; font-size: 12px; color: var(--text-subtle); line-height: 1.4;">Ajuste em 1 clique o comportamento dos serviços e plano de energia do Windows.</p>
 
-                        <div class="services-profiles-grid">
+                        <div class="services-profiles-grid" role="radiogroup" aria-label="Perfil de serviços do Windows">
                             <!-- Opção Gamer -->
                             <label class="service-profile-card" data-profile="gamer">
                                 <input type="radio" name="serviceProfileRadio" value="gamer" class="profile-radio-input">
                                 <div class="profile-card-content">
                                     <div class="profile-icon-box">
-                                        <span class="material-symbols-outlined">sports_esports</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined">sports_esports</span>
                                     </div>
                                     <div class="profile-text-box">
                                         <div class="profile-title-row">
@@ -934,7 +937,7 @@
                                 <input type="radio" name="serviceProfileRadio" value="balanced" checked class="profile-radio-input">
                                 <div class="profile-card-content">
                                     <div class="profile-icon-box">
-                                        <span class="material-symbols-outlined">balance</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined">balance</span>
                                     </div>
                                     <div class="profile-text-box">
                                         <div class="profile-title-row">
@@ -951,7 +954,7 @@
                                 <input type="radio" name="serviceProfileRadio" value="powersave" class="profile-radio-input">
                                 <div class="profile-card-content">
                                     <div class="profile-icon-box">
-                                        <span class="material-symbols-outlined">energy_savings_leaf</span>
+                                        <span aria-hidden="true" class="material-symbols-outlined">energy_savings_leaf</span>
                                     </div>
                                     <div class="profile-text-box">
                                         <div class="profile-title-row">
@@ -965,7 +968,7 @@
                         </div>
 
                         <button id="btnApplyServiceProfile" class="btn-copper" style="margin-top: auto; padding: 11px; font-size: 12px;">
-                            <span class="material-symbols-outlined" style="font-size: 16px;">tune</span>
+                            <span aria-hidden="true" class="material-symbols-outlined" style="font-size: 16px;">tune</span>
                             <span>Aplicar Perfil Selecionado</span>
                         </button>
                     </div>
@@ -977,9 +980,11 @@
                                 <span class="caption-caps">Proteção e Ponto de Restauração</span>
                                 <span class="status-beacon-emerald"></span>
                             </div>
-                            <span id="restoreProtectionBadge" class="smart-badge badge-healthy font-mono">Drive C: Ativo</span>
+                            <div class="opt-single-top-meta" data-risk-slot="restore">
+                                <span id="restoreProtectionBadge" class="smart-badge badge-healthy font-mono">Drive C: Ativo</span>
+                            </div>
                         </div>
-                        <p style="margin: 0 0 14px 0; font-size: 11px; color: #8a888c; line-height: 1.4;">Crie snapshots do Registro e arquivos de sistema para reverter alterações com segurança.</p>
+                        <p style="margin: 0 0 14px 0; font-size: 12px; color: var(--text-subtle); line-height: 1.4;">Crie snapshots do Registro e arquivos de sistema para reverter alterações com segurança.</p>
 
                         <div class="restore-info-box">
                             <div class="restore-status-row">
@@ -991,18 +996,18 @@
                                 <strong id="valRestoreLastDate" class="font-mono">Pronto para criar</strong>
                             </div>
                             <div class="restore-notice-box">
-                                <span class="material-symbols-outlined text-copper" style="font-size: 18px; flex-shrink: 0;">security</span>
+                                <span aria-hidden="true" class="material-symbols-outlined text-copper" style="font-size: 18px; flex-shrink: 0;">security</span>
                                 <span>Permite reverter atualizações problemáticas ou danos a DLLs sem perder seus arquivos pessoais ou fotos.</span>
                             </div>
                         </div>
 
                         <div class="restore-actions-row">
                             <button id="btnCreateRestorePoint" class="btn-copper" style="flex: 1; padding: 11px; font-size: 12px;" title="Cria um novo ponto de restauração imediato">
-                                <span class="material-symbols-outlined" style="font-size: 16px;">add_moderator</span>
+                                <span aria-hidden="true" class="material-symbols-outlined" style="font-size: 16px;">add_moderator</span>
                                 <span>Criar Ponto</span>
                             </button>
                             <button id="btnOpenRstrui" class="btn-copper" style="flex: 1; padding: 11px; font-size: 12px;" title="Abre a restauração nativa do Windows (rstrui.exe)">
-                                <span class="material-symbols-outlined" style="font-size: 16px;">settings_backup_restore</span>
+                                <span aria-hidden="true" class="material-symbols-outlined" style="font-size: 16px;">settings_backup_restore</span>
                                 <span>Restaurar (Rstrui)</span>
                             </button>
                         </div>
@@ -1012,10 +1017,10 @@
                     <div class="glass-panel opt-startup-panel" style="min-height: 280px; padding: 20px 24px;">
                         <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 15px;">
                             <div>
-                                <h3 style="margin: 0; color: #f4f4f5;">Gestor de Inicialização</h3>
-                                <p style="margin: 4px 0 0 0; font-size: 11px; color: #8a888c;">Ative ou desative aplicativos que iniciam com o Windows para acelerar o boot.</p>
+                                <h3 style="margin: 0; color: var(--text-primary);">Gestor de Inicialização</h3>
+                                <p style="margin: 4px 0 0 0; font-size: 12px; color: var(--text-subtle);">Ative ou desative aplicativos que iniciam com o Windows para acelerar o boot.</p>
                             </div>
-                            <button id="btnRefreshStartup" class="btn-copper" style="width: auto; padding: 6px 12px; font-size: 11px;">
+                            <button id="btnRefreshStartup" class="btn-copper" style="width: auto; padding: 6px 12px; font-size: 12px;">
                                 <span>🔄</span> Atualizar
                             </button>
                         </div>
@@ -1040,10 +1045,10 @@
                     <!-- Otimização de Disco (TRIM + S.M.A.R.T.) -->
                     <div class="glass-panel opt-disk-panel" style="min-height: 280px; padding: 20px 24px; display: flex; flex-direction: column;">
                         <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 5px;">
-                            <h3 style="margin: 0; color: #f4f4f5;">Otimização de Disco</h3>
+                            <h3 style="margin: 0; color: var(--text-primary);">Otimização de Disco</h3>
                             <span id="diskSmartBadge" class="smart-badge badge-healthy">● Analisando...</span>
                         </div>
-                        <p style="margin: 0 0 12px 0; font-size: 11px; color: #8a888c; line-height: 1.4;">Integridade física S.M.A.R.T. e comando ReTrim para blocos ociosos do SSD.</p>
+                        <p style="margin: 0 0 12px 0; font-size: 12px; color: var(--text-subtle); line-height: 1.4;">Integridade física S.M.A.R.T. e comando ReTrim para blocos ociosos do SSD.</p>
                         
                         <div class="ssd-info-box" id="ssdInfoBox">
                             <div class="ssd-info-row">
@@ -1056,15 +1061,15 @@
                             </div>
                             <div class="ssd-info-row">
                                 <span class="ssd-info-label">Saúde S.M.A.R.T.:</span>
-                                <strong id="ssdHealthText" class="ssd-info-val" style="color: #2dd4bf;">--</strong>
+                                <strong id="ssdHealthText" class="ssd-info-val" style="color: var(--emerald-healthy);">--</strong>
                             </div>
-                            <div class="ssd-info-row" style="border-top: 1px solid rgba(255,255,255,0.06); padding-top: 6px; margin-top: 4px;">
+                            <div class="ssd-info-row" style="border-top: 1px solid var(--white-06); padding-top: 6px; margin-top: 4px;">
                                 <span class="ssd-info-label">Leitura Seq.:</span>
-                                <strong id="ssdReadSpeedText" class="ssd-info-val" style="color: #2dd4bf;">-- MB/s</strong>
+                                <strong id="ssdReadSpeedText" class="ssd-info-val" style="color: var(--emerald-healthy);">-- MB/s</strong>
                             </div>
                             <div class="ssd-info-row">
                                 <span class="ssd-info-label">Gravação Seq.:</span>
-                                <strong id="ssdWriteSpeedText" class="ssd-info-val" style="color: #ff9364;">-- MB/s</strong>
+                                <strong id="ssdWriteSpeedText" class="ssd-info-val" style="color: var(--copper-bright);">-- MB/s</strong>
                             </div>
                         </div>
 
@@ -1081,15 +1086,17 @@
                     <!-- Escudo de Segurança Integrado -->
                     <div class="glass-panel opt-shield-panel" style="min-height: 280px; padding: 20px 24px; display: flex; flex-direction: column;">
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
-                            <h3 style="margin: 0; color: #f4f4f5;">Escudo de Segurança</h3>
-                            <span id="shieldActiveAvBadge" class="smart-badge badge-healthy" style="font-size: 10px;">Verificando...</span>
+                            <h3 style="margin: 0; color: var(--text-primary);">Escudo de Segurança</h3>
+                            <div class="opt-single-top-meta" data-risk-slot="shield">
+                                <span id="shieldActiveAvBadge" class="smart-badge badge-healthy" style="font-size: 11px;">Verificando...</span>
+                            </div>
                         </div>
-                        <p style="margin: 0 0 15px 0; font-size: 11px; color: #8a888c; line-height: 1.4;">Status de proteção do sistema e detecção avançada de antivírus.</p>
+                        <p style="margin: 0 0 15px 0; font-size: 12px; color: var(--text-subtle); line-height: 1.4;">Status de proteção do sistema e detecção avançada de antivírus.</p>
                         
                         <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; flex: 1;">
                             <div class="shield-status-row">
                                 <span>Solução de Proteção</span>
-                                <strong id="statusAntivirusName" style="color: #2dd4bf;">Detectando...</strong>
+                                <strong id="statusAntivirusName" style="color: var(--emerald-healthy);">Detectando...</strong>
                             </div>
                             <div class="shield-status-row">
                                 <span>Windows Defender (Tempo Real)</span>
@@ -1120,7 +1127,7 @@
     </div>
 
     <!-- MODAL DE MANUTENÇÃO AVANÇADA COM STEPPER EM TEMPO REAL -->
-    <div id="maintenanceModal" class="maintenance-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="maintModalTitle">
+    <div id="maintenanceModal" class="maintenance-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="maintModalTitle" aria-hidden="true" inert>
         <div class="maintenance-modal-card">
             <!-- Cabeçalho -->
             <div class="maint-header">
@@ -1158,7 +1165,7 @@
                             <span class="maint-step-name">Otimização de Rede e DNS</span>
                             <span class="maint-step-badge badge-pending">Pendente</span>
                         </div>
-                        <span class="maint-step-sub">Liberação de cache DNS e redefinição de sockets TCP/IP</span>
+                        <span class="maint-step-sub">Liberação do cache de resolução DNS</span>
                     </div>
                 </div>
 
@@ -1251,10 +1258,10 @@
     </div>
     
     <!-- CONTAINER DE NOTIFICAÇÕES TOAST (Dark Glassmorphism) -->
-    <div id="toastContainer" class="toast-container"></div>
+    <div id="toastContainer" class="toast-container" role="status" aria-live="polite"></div>
 
     <!-- OVERLAY DE CARREGAMENTO (Dark Glassmorphism) -->
-    <div id="loadingOverlay" class="loading-overlay">
+    <div id="loadingOverlay" class="loading-overlay" role="status" aria-live="polite" aria-busy="true">
         <div class="loading-card">
             <div class="spinner"></div>
             <h2 id="loadingText">Iniciando CheckUP...</h2>
@@ -1263,7 +1270,7 @@
     </div>
 
     <!-- MODAL DE SAÚDE DA BATERIA (Dark Glassmorphism) -->
-    <div id="batteryModal" class="battery-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="batteryModalTitle">
+    <div id="batteryModal" class="battery-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="batteryModalTitle" aria-hidden="true" inert>
         <div class="battery-modal-card">
             <!-- Cabeçalho -->
             <div class="battery-modal-header">
@@ -1272,8 +1279,8 @@
                     <h2 id="batteryModalTitle">Saúde &amp; Capacidade da Bateria</h2>
                     <p>Desgaste de células, capacidade de carga e estado de alimentação AC.</p>
                 </div>
-                <button id="btnCloseBatteryModal" class="btn-close-modal" title="Fechar">
-                    <span class="material-symbols-outlined">close</span>
+                <button id="btnCloseBatteryModal" class="btn-close-modal" title="Fechar" aria-label="Fechar">
+                    <span aria-hidden="true" class="material-symbols-outlined">close</span>
                 </button>
             </div>
 
@@ -1310,7 +1317,7 @@
             <!-- Visualização para Desktop PC (Sem Bateria) -->
             <div class="battery-desktop-view" id="batteryDesktopView" style="display: none;">
                 <div class="battery-desktop-icon-wrap">
-                    <span class="material-symbols-outlined text-cyan" style="font-size: 42px;">desktop_windows</span>
+                    <span aria-hidden="true" class="material-symbols-outlined text-cyan" style="font-size: 42px;">desktop_windows</span>
                 </div>
                 <h3>Computador de Mesa (Desktop PC)</h3>
                 <p>Este sistema é alimentado de forma contínua diretamente pela tomada (Rede Elétrica AC) e não possui acumulador de lítio ou desgaste de bateria.</p>
@@ -1323,7 +1330,7 @@
             <!-- Rodapé com Ações -->
             <div class="battery-modal-footer">
                 <button id="btnGenerateBatteryReport" class="btn-copper btn-report-battery" title="Gera relatório detalhado do Windows (powercfg)">
-                    <span class="material-symbols-outlined" style="font-size: 16px;">description</span>
+                    <span aria-hidden="true" class="material-symbols-outlined" style="font-size: 16px;">description</span>
                     <span>Gerar Relatório (powercfg)</span>
                 </button>
                 <button id="btnCloseBatteryFooter" class="btn-dialog-cancel">Fechar</button>
@@ -1332,7 +1339,7 @@
     </div>
 
     <!-- MODAL CUSTOMIZADO (Dark Glassmorphism Alert & Confirm) -->
-    <div id="customDialogModal" class="custom-dialog-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="dialogTitle" aria-describedby="dialogMessage" aria-hidden="true">
+    <div id="customDialogModal" class="custom-dialog-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="dialogTitle" aria-describedby="dialogMessage" aria-hidden="true" inert>
         <div class="custom-dialog-card">
             <div class="custom-dialog-icon" id="dialogIcon">🔔</div>
             <h3 class="custom-dialog-title" id="dialogTitle">Confirmação</h3>
@@ -1346,6 +1353,17 @@
     </div>
 
     <script src="assets/vendor/apexcharts.min.js"></script>
-    <script src="renderer.js"></script>
+    <script src="renderer/core.js"></script>
+    <script src="renderer/acessibilidade.js"></script>
+    <script src="renderer/dashboard-telemetria.js"></script>
+    <script src="renderer/dialogos.js"></script>
+    <script src="renderer/dashboard-dados.js"></script>
+    <script src="renderer/processos-otimizacao.js"></script>
+    <script src="renderer/manutencao.js"></script>
+    <script src="renderer/rotinas.js"></script>
+    <script src="renderer/perfis-bateria-agendamento.js"></script>
+    <script src="renderer/historico.js"></script>
+    <script src="renderer/programas-relatorio.js"></script>
+    <script src="renderer/boot.js"></script>
 </body>
 </html>
