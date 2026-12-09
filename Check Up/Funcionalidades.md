@@ -42,7 +42,10 @@ Visão executiva em tempo real, em um [[Design System#grid-system-de-6-colunas-a
 ### 🚀 Central Avançada de Otimização (Aba Otimização)
 
 #### 👑 Master Card: Checkup & Manutenção Geral
-Card panorâmico (`#btnTriggerFullMaint`) que roda a sequência de manutenção em um só lote: Rede/DNS, temporários, SFC, DISM, TRIM e Winget. Tem modal com cronômetro, checklist animado e progresso real. As partes elevadas pedem UAC uma vez.
+Card panorâmico (`#btnTriggerFullMaint`) que roda a sequência de manutenção em um só lote: Rede/DNS, temporários, SFC, DISM, TRIM e Winget. As partes elevadas pedem UAC uma vez.
+- **Modal de progresso:** cada etapa mostra o estado (na fila, em curso, concluída, parcial, falhou, pulada ou cancelada), o próprio tempo e o motivo do resultado, aplicados assim que a etapa termina, inclusive quando o trecho elevado nem começa (UAC recusado).
+- **Painel "Agora":** última mensagem da rotina e sinal de vida. O main reenvia o status a cada ~4 s com o PID conferido; sem mensagem nova por 1 min, o painel explica que SFC, DISM e Winget ficam parados assim enquanto trabalham.
+- **Eventos do lote (`runBatch`):** `segment-start`, `progress`, `heartbeat` e `segment-end`, com `finished[]` por item.
 
 #### 🧩 Painel das 16 Rotinas Individuais
 Cada rotina tem um botão próprio e um selo de risco (Seguro, Atenção ou Irreversível). As destrutivas pedem confirmação. Resumo:

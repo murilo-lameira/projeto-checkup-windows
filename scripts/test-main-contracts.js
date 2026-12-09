@@ -705,6 +705,24 @@ ipcAsync.push(async () => {
       assert.match(decode(calls.inherited[0]), /'-Lote','dns:flush,sfc'/);
       assert.strictEqual(res.results[2].outcome, 'no-admin');
     });
+    await at('lote: progresso anuncia início e fim de cada trecho com o resultado de cada item (UI da manutenção)', async () => {
+      const reqs = routines.validateBatchRequest([{ routineKey: 'dns', modo: 'flush' }, { routineKey: 'sfc' }, { routineKey: 'temp', modo: 'user' }]);
+      const events = [];
+      const res = await routines.runBatch(reqs, { onProgress: (p) => events.push(p) }, null, { appElevated: true });
+      assert.ok(events.length >= 2, 'sem eventos');
+      assert.ok(events.every((p) => Number.isFinite(p.percent)), 'evento sem percent');
+      const start = events.find((p) => p.kind === 'segment-start');
+      assert.ok(start && start.elevate === true && start.viaUac === false, 'segment-start ausente ou com UAC indevido (app elevado)');
+      assert.deepStrictEqual(start.indexes, [0, 1]);
+      const end = events.filter((p) => p.kind === 'segment-end').pop();
+      assert.ok(end, 'segment-end ausente');
+      assert.deepStrictEqual(end.finished.map((f) => f.index), [0, 1]);
+      end.finished.forEach((f, k) => assert.strictEqual(f.outcome, res.results[k].outcome));
+      // runRoutine (uma rotina) não repassa os eventos de trecho
+      const single = [];
+      await routines.runRoutine(routines.validateRoutineRequest('sfc', {}), { onProgress: (p) => single.push(p) }, null, { appElevated: true });
+      assert.ok(single.every((p) => p.status === 'running'), 'runRoutine repassou evento de trecho');
+    });
     await at('P2: app elevado, duplicates apply (perfil) -> no-admin sem preparar nada', async () => {
       const root = routines.getDuplicatesRoot();
       const req = routines.validateRoutineRequest('duplicates', { modo: 'apply', items: [{ path: path.win32.join(root, 'a.bin'), keepPath: path.win32.join(root, 'b.bin'), sha256: 'a'.repeat(64), size: 1 }] });
