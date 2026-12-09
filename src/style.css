@@ -2093,9 +2093,11 @@ body {
     display: flex;
     flex-direction: column;
     gap: 9px;
-    max-height: 290px;
+    max-height: 300px;
     overflow-y: auto;
-    padding-right: 4px;
+    list-style: none;
+    margin: 0;
+    padding: 0 4px 0 0;
 }
 
 .maint-step-item {
@@ -2244,8 +2246,73 @@ body {
     border: 1px solid var(--red-25);
 }
 
-/* Caixa de Dica Contextual */
-.maint-tip-box {
+/* Estados do Step: PARCIAL / COM AVISOS */
+.maint-step-item.step-state-warn {
+    background: var(--amber-06);
+    border-color: var(--amber-25);
+}
+.maint-step-item.step-state-warn .maint-step-icon {
+    background: var(--amber-15);
+    border: 1px solid var(--amber-warning);
+    color: var(--amber-warning);
+}
+.badge-warn {
+    background: var(--amber-10);
+    color: var(--amber-warning);
+    border: 1px solid var(--amber-25);
+}
+
+/* Estados do Step: PULADA / CANCELADA (não rodou, sem ser falha) */
+.maint-step-item.step-state-skipped {
+    background: var(--white-02);
+    border-color: var(--white-06);
+    border-style: dashed;
+}
+.maint-step-item.step-state-skipped .maint-step-icon {
+    background: var(--white-04);
+    border: 1px dashed var(--white-20);
+    color: var(--text-muted);
+}
+.maint-step-item.step-state-skipped .maint-step-name {
+    color: var(--text-muted);
+}
+.badge-skipped {
+    background: var(--white-04);
+    color: var(--text-muted);
+    border: 1px dashed var(--white-15);
+}
+
+/* Tempo e resultado por etapa */
+.maint-step-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.maint-step-time {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-subtle);
+    font-variant-numeric: tabular-nums;
+}
+.maint-step-item.step-state-running .maint-step-time {
+    color: var(--copper-bright);
+}
+
+.maint-step-detail {
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+.maint-step-item.step-state-running .maint-step-detail { color: var(--text-secondary); }
+.maint-step-item.step-state-done .maint-step-detail { color: var(--text-muted); }
+.maint-step-item.step-state-warn .maint-step-detail { color: var(--amber-warning); }
+.maint-step-item.step-state-error .maint-step-detail { color: var(--red-soft); }
+
+/* Painel "Agora": atividade atual + sinal de vida */
+.maint-live {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -2253,18 +2320,93 @@ body {
     border: 1px solid var(--copper-20);
     border-radius: 12px;
     padding: 10px 14px;
-    transition: background 0.3s ease, color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease, transform 0.3s ease, opacity 0.3s ease, filter 0.3s ease;
+    transition: background 0.3s ease, border-color 0.3s ease;
+}
+.maint-live.live-quiet { background: var(--amber-06); border-color: var(--amber-25); }
+.maint-live.live-dead { background: var(--red-05); border-color: var(--red-25); }
+.maint-live.live-final { background: var(--white-02); border-color: var(--white-06); }
+
+.maint-live-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--text-subtle);
+}
+.live-ok .maint-live-dot {
+    background: var(--emerald-healthy);
+    box-shadow: 0 0 10px var(--emerald-60);
+    animation: liveBeat 1.6s ease-in-out infinite;
+}
+.live-wait .maint-live-dot {
+    background: var(--copper-bright);
+    animation: liveBeat 1.6s ease-in-out infinite;
+}
+.live-quiet .maint-live-dot {
+    background: var(--amber-warning);
+    animation: liveBeat 2.4s ease-in-out infinite;
+}
+.live-dead .maint-live-dot { background: var(--red-critical); }
+
+@keyframes liveBeat {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.8); }
 }
 
-.maint-tip-icon {
-    font-size: 16px;
-    flex-shrink: 0;
+.maint-live-body {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex-grow: 1;
+    min-width: 0;
 }
+
+.maint-live-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.maint-live-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: var(--copper-bright);
+}
+
+.maint-live-meta {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-subtle);
+}
+.live-ok .maint-live-meta { color: var(--emerald-healthy); }
+.live-quiet .maint-live-meta { color: var(--amber-warning); }
+.live-dead .maint-live-meta { color: var(--red-soft); }
 
 .maint-tip-text {
     font-size: 12px;
     color: var(--text-secondary);
     line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.maint-live-hint {
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.4;
+}
+
+.maint-cancel-btn[hidden],
+.maint-step-detail[hidden],
+.maint-live-hint[hidden] {
+    display: none !important;
+}
+
+.maint-cancel-btn {
+    flex-shrink: 0;
+    width: auto !important;
+    padding: 8px 14px !important;
+    font-size: 12px !important;
 }
 
 /* Rodapé Final */
@@ -2285,6 +2427,10 @@ body {
     color: var(--emerald-healthy);
     font-size: 12px;
     font-weight: 500;
+}
+
+.maint-finish-summary.is-warn {
+    color: var(--amber-warning);
 }
 
 .btn-finish-maint {
