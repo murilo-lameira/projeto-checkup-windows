@@ -1,6 +1,6 @@
 # 🛡️ CheckUP Windows 1.4.0 - Segurança, Lote de Rotinas & Design Acessível
 
-> **Status:** lançada. Versão `package.json`: **1.4.0**.  
+> **Status:** concluída, pendente de distribuição até o checklist manual com UAC de `backlog.md` ser executado. Versão `package.json`: **1.4.0**.  
 > **Target OS:** Windows 10 e Windows 11 (64-bit).  
 > **Build:** instalador NSIS per-machine (`CheckUP Windows Setup 1.4.0.exe`) e portátil (`CheckUP Windows 1.4.0.exe`).
 
