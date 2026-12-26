@@ -9,7 +9,7 @@ O **CheckUP Windows** é um utilitário desktop de diagnóstico, telemetria em t
 
 ## 2. Arquitetura Atual (fato, v1.4.0)
 - **Janela (`main.js`):** `BrowserWindow` com `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, `webSecurity: true` e `webviewTag: false`. Tamanho inicial 1100x700; mínimo **760x560**. Navegação restrita à URL do `index.html` (`will-navigate` e `will-redirect`); `setWindowOpenHandler` nega popups.
-- **Preload (`src/preload.js`):** expõe **só** `window.checkupAPI` (objeto congelado com 33 funções: 32 canais `invoke` fixos e `onTelemetry` para push). Não existe mais `checkupBridge`. O renderer não acessa Node nem `child_process`.
+- **Preload (`src/preload.js`):** expõe **só** `window.checkupAPI` (objeto congelado com 34 funções: 33 canais `invoke` fixos e `onTelemetry` para push). Não existe mais `checkupBridge`. O renderer não acessa Node nem `child_process`.
 - **Processo principal (`src/main/`):**
   - `ps.js`: chamadas a `powershell.exe` por caminho absoluto, com `-EncodedCommand`.
   - `routines.js`: jobs, lote, cancelamento e reserva de `jobId`.
@@ -19,7 +19,7 @@ O **CheckUP Windows** é um utilitário desktop de diagnóstico, telemetria em t
   - `audit.js`: auditoria em JSONL em `%LOCALAPPDATA%\CheckUP\auditoria.jsonl`.
   - `ipc.js`: checagem do remetente, validação estrita de argumentos e reserva síncrona do `jobId`.
   - `coreTrust.js`: cadeia de confiança do core (ver abaixo).
-- **Renderer (`src/renderer/*.js`):** `boot`, `core`, `acessibilidade`, `dashboard-dados`, `dashboard-telemetria`, `dialogos`, `historico`, `manutencao`, `perfis-bateria-agendamento`, `processos-otimizacao`, `programas-relatorio` e `rotinas`. O antigo `src/renderer.js` foi removido.
+- **Renderer (`src/renderer/*.js`):** `antivirus`, `boot`, `core`, `acessibilidade`, `dashboard-dados`, `dashboard-telemetria`, `dialogos`, `historico`, `manutencao`, `perfis-bateria-agendamento`, `processos-otimizacao`, `programas-relatorio` e `rotinas`. O antigo `src/renderer.js` foi removido.
 - **Core (`core/`):** PowerShell nativo (`Get-CimInstance`, P/Invoke Win32 em `ntdll.dll`, `psapi.dll` e `kernel32.dll!SetProcessInformation`, COM `Shell.Application` e `Microsoft.Update.Session`, Registro do Windows). **Sem DLLs de terceiros:** `core/lib/` foi removida na Onda 1.
 - **Fontes e ícones locais (offline-first):** Space Grotesk, Geist e JetBrains Mono via `@fontsource` em `src/assets/fonts/`. Material Symbols em subset de ~18 KB, gerado por `npm run icons:subset` (`scripts/icons/subset-icons.py`). Sem Google Fonts. CSP sem domínios externos e sem `file:`.
 - **Cadeia de confiança do core:** `scripts/gen-core-manifest.js` (`npm run manifest:core`, roda no build) grava o SHA-256 dos `.ps1` em `src/main/core-manifest.json` (gitignored, dentro do asar). Antes de uma rotina elevada, o main confere o core em disco e leva os hashes no `-EncodedCommand` aprovado no UAC. O bootstrap elevado cria `%ProgramData%\CheckUP\core`, copia e confere (exit 42 = core adulterado; exit 43 = pasta recusada) antes do dot-source.
@@ -27,9 +27,13 @@ O **CheckUP Windows** é um utilitário desktop de diagnóstico, telemetria em t
 
 ## 3. Execução Segura de PowerShell, EcoQoS & Rollback
 - **Blindagem contra `cmd.exe`:** chamadas dinâmicas usam `runPowerShellEncoded` (Base64 UTF-16LE, `-EncodedCommand`) ou scripts `.ps1` parametrizados.
-- **Despachante (`core/ExecutarRotina.ps1`) + pré-validação UAC (`Test-CheckupAdminPrivilege`):** cobre as **16 rotinas** da aba Otimização (`dns`, `temp`, `trim`, `sfc`, `dism`, `winget`, `wupdate`, `winsxs`, `browserclean`, `explorerclean`, `thumbclean`, `regclean`, `duplicates`, `cloudclean`, `driveraudit`, `processfreeze`), as auxiliares (`recyclebin`, `battery`, `profile`, `restore`, `restorereg`, `shield`) e o modo `lote`. Tabela completa em `Check Up/Catálogo de Rotinas.md`.
+- **Despachante (`core/ExecutarRotina.ps1`) + pré-validação UAC (`Test-CheckupAdminPrivilege`):** cobre as **16 rotinas** da aba Otimização (`dns`, `temp`, `trim`, `sfc`, `dism`, `winget`, `wupdate`, `winsxs`, `browserclean`, `explorerclean`, `thumbclean`, `regclean`, `duplicates`, `cloudclean`, `driveraudit`, `processfreeze`), as auxiliares (`recyclebin`, `battery`, `profile`, `restore`, `restorereg`, `shield`, `antivirus`) e o modo `lote`. Tabela completa em `Check Up/Catálogo de Rotinas.md`.
 - **Lote (`-Rotina lote`):** várias rotinas em um processo, com um único UAC, progresso real (`percent`) e `item_i.json` por rotina. Cancelamento por sentinela `cancel\cancel.flag` e pelo `jobId`; exit 8 = cancelado.
 - **`dns -Modo flush`:** limpa só o cache DNS, sem admin. O reset de Winsock e TCP/IP exige admin.
+- **Antivírus (`antivirus`, em desenvolvimento para a 1.5.0):** comanda só o Microsoft Defender (módulo `Defender` por caminho absoluto e `MpCmdRun.exe`). Modos `rapida`, `completa`, `offline`, `atualizar`, `remover` e `ameacas`, todos com UAC.
+  - A aba só diz "sem ameaças" quando o Defender confirma. Nunca desliga a proteção nem cria exceções.
+  - Cancelar: a própria rotina lê a sentinela e chama `MpCmdRun -Scan -Cancel`; o pai do lote não a mata.
+  - `offline` reinicia o PC na hora: exige confirmação, roda sozinha (nunca em lote com outras) e é recusada, também quando a checagem falha, com Defender passivo, ARM, WinRE desligado ou BitLocker ativo.
 - **Registro (HKLM e HKCU):**
   - `regclean` faz scan por padrão, mostra prévia e aplica só os itens aprovados.
   - `-Modo apply` (HKLM, elevado) grava backup `reg export` em `%ProgramData%\CheckUP\Backups\Registry` (manifesto v3 com SHA-256).
@@ -59,7 +63,7 @@ O **CheckUP Windows** é um utilitário desktop de diagnóstico, telemetria em t
 ## 6. Governança Documental, Testes & Build
 - Nenhum `.md` do repositório pode ultrapassar **200 linhas** (meta `<= 175`). Notas longas são divididas em `<Nota> - Parte 2.md` com links bidirecionais.
 - Sincronização obrigatória com o cofre `Check Up/` e com `backlog.md`.
-- **Testes:** `npm run validate` (`scripts/validate-qa.js`, seções 1 a 4), `npm run test:core` (`scripts/test-core-contracts.ps1`), `npm run test:main` (`scripts/test-main-contracts.js`), `scripts/test-static-coherence.js` e `scripts/smoke-electron.js` (janela invisível, com `-TimeoutSec`).
+- **Testes:** `npm run validate` (`scripts/validate-qa.js`, seções 1 a 4), `npm run test:core` (`scripts/test-core-contracts.ps1`), `npm run test:main` (`scripts/test-main-contracts.js`), `npm run test:antivirus` (`scripts/test-antivirus.ps1`, Defender simulado), `scripts/test-static-coherence.js` e `scripts/smoke-electron.js` (janela invisível, com `-TimeoutSec`).
 - **Build:** `win.target` = `nsis` (perMachine, sem escolher pasta; `CheckUP Windows Setup 1.4.0.exe`) e `portable` (`CheckUP Windows 1.4.0.exe`). `build.files` em whitelist (`main.js`, `package.json`, `src/**`). `extraResources` = só `core/`, com filtro que exclui `.bat`, `.cmd` e `Instalar_Rotina.ps1`.
 - **Fuses:** `runAsNode` off, `enableNodeCliInspectArguments` off, `enableNodeOptionsEnvironmentVariable` off, integridade do asar e `onlyLoadAppFromAsar` on.
 - **`npm run verify:package`** reprova o asar que tiver dados pessoais, arquivos internos ou fuses errados.
@@ -70,7 +74,7 @@ Aprovadas pelo dono. Valem para qualquer código novo.
 
 **Princípio:** processo elevado não lê nem grava em pasta controlada pelo usuário. Limpeza de perfil roda sem elevação.
 - **Sem elevação (exit 6 se o app estiver elevado, `requiresNoAdmin`):** `temp -Modo user`, `browserclean`, `explorerclean`, `thumbclean`, `cloudclean`, `duplicates`, `battery`, `recyclebin`, `dns -Modo flush`, `driveraudit`, `winget`, `processfreeze`, `regclean` (scan e `applyuser`), `restorereg -Modo user` e `restore -Modo abrir` (o `rstrui.exe` pede o próprio UAC).
-- **Com elevação:** `sfc`, `dism`, `winsxs`, `wupdate`, `trim`, `shield`, `dns` (reset), `profile`, `restore` (criar), `restorereg` (HKLM), `regclean -Modo apply` e `temp -Modo system`.
+- **Com elevação:** `sfc`, `dism`, `winsxs`, `wupdate`, `trim`, `shield`, `dns` (reset), `profile`, `restore` (criar), `restorereg` (HKLM), `regclean -Modo apply`, `temp -Modo system` e `antivirus` (todos os modos).
 - **Códigos de saída:** 0 = ok ou parcial; 1 = erro; 2 = parâmetros ou itens recusados; 5 = falta de admin; 6 = rotina de perfil com app elevado; 8 = cancelado; 41 = pasta de status recusada; 42 = core adulterado; 43 = pasta protegida recusada; 1223 = UAC cancelado.
 
 **Contrato de status (elevado):**

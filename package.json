@@ -10,6 +10,7 @@
     "manifest:core": "node scripts/gen-core-manifest.js",
     "validate": "node scripts/validate-qa.js",
     "test:core": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-core-contracts.ps1",
+    "test:antivirus": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-antivirus.ps1",
     "test:main": "node scripts/test-main-contracts.js",
     "verify:package": "node scripts/verify-package.js",
     "icon:build": "node scripts/convert-icon.js",

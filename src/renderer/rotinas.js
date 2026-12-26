@@ -934,6 +934,15 @@ CK_BOOT.push(function rotinasBoot() {
                 confirmText: 'Iniciar verificação'
             }
         },
+        avOffline: {
+            level: 'caution',
+            hint: 'Reinicia o PC e verifica antes de o Windows carregar.',
+            confirm: {
+                title: 'Verificação offline',
+                message: 'O PC vai reiniciar assim que você aceitar o pedido de Administrador. Salve seus arquivos e feche os programas antes: o que não estiver salvo se perde.\n\nA verificação roda fora do Windows, leva cerca de 15 minutos e o PC volta sozinho. Antes de reiniciar, o CheckUP confere se o BitLocker ou outra configuração pode atrapalhar.',
+                confirmText: 'Já salvei, reiniciar'
+            }
+        },
         avRemove: {
             level: 'irreversible',
             hint: 'O Defender trata todas as ameaças ativas.',

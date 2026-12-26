@@ -36,7 +36,7 @@ O **Projeto CheckUP Windows** é uma aplicação desktop sobre o [Electron](http
 - **Preferências:** `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, `webSecurity: true`, `webviewTag: false`.
 - **Tamanho:** 1100 x 700 inicial; mínimo **760 x 560**.
 - **Navegação:** só a URL exata de `index.html` é aceita. `will-navigate` e `will-redirect` bloqueiam o resto, e `setWindowOpenHandler` nega popups.
-- **Preload:** `src/preload.js` expõe **somente** `window.checkupAPI`, objeto congelado com 33 funções (32 canais `invoke` fixos e `onTelemetry`). Não existe mais `checkupBridge`.
+- **Preload:** `src/preload.js` expõe **somente** `window.checkupAPI`, objeto congelado com 34 funções (33 canais `invoke` fixos e `onTelemetry`). Não existe mais `checkupBridge`.
 - **Política de conteúdo (CSP):** sem domínios externos e sem `file:`.
 
 ---
@@ -59,7 +59,7 @@ O **Projeto CheckUP Windows** é uma aplicação desktop sobre o [Electron](http
 
 ## 🖼️ Renderer (`src/renderer/`)
 
-Um módulo por área: `boot` (inicialização), `core` (utilitários compartilhados), `acessibilidade` (foco, teclado e modais), `dashboard-dados` e `dashboard-telemetria`, `dialogos`, `historico`, `manutencao`, `perfis-bateria-agendamento`, `processos-otimizacao`, `programas-relatorio` e `rotinas`. O antigo `src/renderer.js` foi removido.
+Um módulo por área: `antivirus` (aba Antivírus), `boot` (inicialização), `core` (utilitários compartilhados), `acessibilidade` (foco, teclado e modais), `dashboard-dados` e `dashboard-telemetria`, `dialogos`, `historico`, `manutencao`, `perfis-bateria-agendamento`, `processos-otimizacao`, `programas-relatorio` e `rotinas`. O antigo `src/renderer.js` foi removido.
 
 ---
 

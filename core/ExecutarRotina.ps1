@@ -364,7 +364,7 @@ $script:BatchAllowed = @{
     restore = @("criar", "abrir", "interface"); restorereg = @("", "user"); browserclean = @(""); explorerclean = @("")
     thumbclean = @(""); regclean = @(""); recyclebin = @(""); duplicates = @(""); cloudclean = @("")
     driveraudit = @(""); processfreeze = @("")
-    antivirus = @("rapida", "completa", "atualizar", "remover", "ameacas")
+    antivirus = @("rapida", "completa", "offline", "atualizar", "remover", "ameacas")
 }
 $script:CancelSafeRoutines = @("temp", "browserclean", "explorerclean", "cloudclean", "duplicates", "driveraudit", "battery", "trim", "regclean", "recyclebin")
 # Rotina que lê a sentinela e para sozinha (o pai não mata: o Defender precisa receber o pedido)
@@ -397,6 +397,10 @@ function Invoke-CheckupBatch {
             return 2
         }
         $entries += , @($r, $m)
+    }
+    if ($entries.Count -gt 1 -and @($entries | Where-Object { $_[0] -eq "antivirus" -and $_[1] -eq "offline" }).Count -gt 0) {
+        Write-RoutineLog "error" "A verificação offline reinicia o PC e só pode rodar sozinha. Nada foi executado." 100 -exitCode 2
+        return 2
     }
     if ($entries.Count -eq 0 -or $entries.Count -gt 24) {
         Write-RoutineLog "error" "Lote vazio ou com mais de 24 rotinas. Nada foi executado." 100 -exitCode 2
@@ -647,6 +651,10 @@ function Get-CheckupDefenderCli {
     return $exe
 }
 
+function Get-CheckupWindowsTempDir {
+    return (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)) "Temp")
+}
+
 # Detecções registradas pelo Defender (mais recentes primeiro) e nº de ameaças ainda ativas.
 function Get-CheckupThreatReport {
     param([int]$Max = 50)
@@ -681,7 +689,7 @@ function Invoke-CheckupDefenderScan {
     param([int]$ScanType, [string]$Label)
     $exe = Get-CheckupDefenderCli
     # O MpCmdRun grava o log dele em %TEMP%: processo elevado não escreve no perfil do usuário
-    $winTemp = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)) "Temp"
+    $winTemp = Get-CheckupWindowsTempDir
     $env:TEMP = $winTemp; $env:TMP = $winTemp
     $cancelFlag = if ($script:StatusFileFull) { Join-Path ([IO.Path]::GetDirectoryName($script:StatusFileFull)) "cancel\cancel.flag" } else { $null }
 
@@ -715,10 +723,43 @@ function Invoke-CheckupDefenderScan {
     return @{ code = [int]$code; cancelled = [bool]$cancelSw; confirmed = $true }
 }
 
+# Motivo para NÃO iniciar a verificação offline ("" = pode). Requisitos da Microsoft: Defender como
+# antivírus principal, sem ARM, WinRE ligado (desligado, a verificação não roda e não avisa) e
+# BitLocker suspenso (ligado, o Windows pode pedir a chave de recuperação ao reiniciar).
+function Get-CheckupOfflineScanBlock {
+    param($Status)
+    $mode = [string]$Status.AMRunningMode
+    if ($mode -and $mode -ne "Normal") { return "O Microsoft Defender não é o antivírus principal deste PC (modo $mode)." }
+    if ((Get-CheckupOsArchitecture) -match "ARM") { return "A verificação offline não existe em PCs com processador ARM." }
+    # A saída do reagentc é traduzida; o caminho do WinRE só aparece quando ele está ligado
+    if ((Get-CheckupWinReInfo) -notmatch "GLOBALROOT\\.+") { return "O Ambiente de Recuperação do Windows está desligado. Ligue com 'reagentc /enable' em um terminal de Administrador e tente de novo." }
+    $prot = $null
+    try { $prot = Get-CheckupSystemBitLockerStatus } catch {}
+    if ($null -eq $prot) { return "Não foi possível conferir o BitLocker, e com ele ligado o Windows pode pedir a chave de recuperação ao reiniciar." }
+    if ($prot -ne 0) { return "O BitLocker está ligado no disco do Windows, e o PC pode pedir a chave de recuperação ao reiniciar. Tenha a chave em mãos, suspenda o BitLocker e tente de novo." }
+    return ""
+}
+
+function Get-CheckupOsArchitecture {
+    return "$env:PROCESSOR_ARCHITECTURE $env:PROCESSOR_ARCHITEW6432"
+}
+
+function Get-CheckupWinReInfo {
+    return ((& (Get-CheckupSys32Tool "reagentc.exe") /info 2>&1 | Out-String))
+}
+
+# ProtectionStatus do volume do Windows: 0 = sem proteção ou suspenso, 1 = ligado, 2 = desconhecido
+function Get-CheckupSystemBitLockerStatus {
+    $drive = [IO.Path]::GetPathRoot([Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)).Substring(0, 2)
+    $vol = Get-CimInstance -Namespace "root/cimv2/Security/MicrosoftVolumeEncryption" -ClassName Win32_EncryptableVolume -ErrorAction Stop | Where-Object { $_.DriveLetter -eq $drive } | Select-Object -First 1
+    if (-not $vol) { return $null }
+    return [int]$vol.ProtectionStatus
+}
+
 # Executa o modo pedido e devolve o exit code (o status final já sai gravado).
 function Invoke-CheckupAntivirus {
     param([string]$Acao)
-    if (@("rapida", "completa", "atualizar", "remover", "ameacas") -notcontains $Acao) {
+    if (@("rapida", "completa", "offline", "atualizar", "remover", "ameacas") -notcontains $Acao) {
         Write-RoutineLog "error" "Modo de antivírus desconhecido. Nada foi executado." 100 -exitCode 2
         return 2
     }
@@ -733,11 +774,25 @@ function Invoke-CheckupAntivirus {
     if ($Acao -eq "atualizar") {
         $before = [string]$mp.AntivirusSignatureVersion
         Write-RoutineLog "running" "Baixando as definições de vírus mais recentes..." 40
-        Update-MpSignature -ErrorAction Stop
+        Update-MpSignature -ErrorAction Stop | Out-Null
         $now = Get-MpComputerStatus -ErrorAction Stop
         $after = [string]$now.AntivirusSignatureVersion
         $msg = if ($after -ne $before) { "Definições atualizadas da versão $before para a $after." } else { "As definições já estavam na versão mais recente ($after)." }
         Write-RoutineLog "done" $msg 100
+        return 0
+    }
+
+    if ($Acao -eq "offline") {
+        Write-RoutineLog "running" "Conferindo se este PC aceita a verificação offline..." 20
+        $why = Get-CheckupOfflineScanBlock -Status $mp
+        if ($why) {
+            Write-RoutineLog "error" "$why O PC não será reiniciado." 100 -exitCode 1
+            return 1
+        }
+        # O Windows reinicia na hora: nada depois desta chamada tem garantia de rodar
+        Write-RoutineLog "running" "Reiniciando o Windows para a verificação offline..." 90
+        Start-MpWDOScan -ErrorAction Stop | Out-Null
+        Write-RoutineLog "done" "Verificação offline marcada. O Windows vai reiniciar agora; o resultado aparece depois na lista de ameaças." 100
         return 0
     }
 
@@ -756,7 +811,7 @@ function Invoke-CheckupAntivirus {
         }
         Write-RoutineLog "running" "Removendo $n ameaça(s) ativa(s) pelo Microsoft Defender..." 40
         $err = $null
-        try { Remove-MpThreat -ErrorAction Stop } catch { $err = $_.Exception.Message }
+        try { Remove-MpThreat -ErrorAction Stop | Out-Null } catch { $err = $_.Exception.Message }
         # Confere o estado real depois
         $rep = Get-CheckupThreatReport
         $left = [int]$rep.activeCount

@@ -36,6 +36,7 @@ O **Projeto CheckUP Windows** aciona as ferramentas oficiais do Windows de forma
 | `npm run validate` | `scripts/validate-qa.js`: seções 1 a 4 (sintaxe, contratos, invariantes da Onda 1 e coerência). |
 | `npm run test:core` | `scripts/test-core-contracts.ps1`: contratos do core (exit 41 com pasta de status recusada, exit 2 com `-ItemsSha256` divergente e outros). |
 | `npm run test:main` | `scripts/test-main-contracts.js`: contratos do processo principal. |
+| `npm run test:antivirus` | `scripts/test-antivirus.ps1`: rotina `antivirus` com o Defender simulado (limpo, ameaça, cancelamento, falha, outro antivírus, bloqueios da offline). Não verifica o PC. |
 | `scripts/test-static-coherence.js` | Verificação estática de coerência do projeto. |
 | `scripts/smoke-electron.js` | Sobe o Electron invisível, com `-TimeoutSec`. |
 | `npm run build` | Ícone, manifesto do core e `electron-builder --win` (NSIS e portátil). |

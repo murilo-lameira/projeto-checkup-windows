@@ -24,7 +24,7 @@ const ROUTINE_MODES = {
   browserclean: [''], explorerclean: [''], thumbclean: [''],
   regclean: ['', 'apply', 'applyuser'],
   recyclebin: [''], duplicates: ['', 'apply'], cloudclean: [''], driveraudit: [''], processfreeze: [''],
-  antivirus: ['rapida', 'completa', 'atualizar', 'remover', 'ameacas']
+  antivirus: ['rapida', 'completa', 'offline', 'atualizar', 'remover', 'ameacas']
 };
 
 // Timeouts por rotina (minutos); demais: 5 min
@@ -159,6 +159,8 @@ function validateRoutineRequest(routineKey, opts) {
 // Lista de rotinas de um lote: [{ routineKey, modo }], sem itens nem backup, no máximo 24.
 function validateBatchRequest(list) {
   if (!Array.isArray(list) || list.length === 0 || list.length > MAX_BATCH_ITEMS) throw new Error('Lote vazio ou grande demais.');
+  // A verificação offline reinicia o PC: nunca junto de outra rotina
+  if (list.length > 1 && list.some((e) => e && e.routineKey === 'antivirus' && e.modo === 'offline')) throw new Error('Lote não aceita a verificação offline.');
   return list.map((entry) => {
     if (!entry || typeof entry !== 'object') throw new Error('Item de lote inválido.');
     const extra = Object.keys(entry).filter((k) => k !== 'routineKey' && k !== 'modo');

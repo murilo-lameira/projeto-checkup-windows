@@ -4659,6 +4659,7 @@ input:checked + .slider:before {
 
 .av-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
 .av-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 14px; font-size: 12px; }
+.av-scan-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
 .av-btn[hidden] { display: none; }
 .av-btn .material-symbols-outlined { font-size: 17px; }
 
@@ -4677,6 +4678,7 @@ input:checked + .slider:before {
 
 .av-threats-head { flex-wrap: wrap; gap: 10px; }
 .av-threats-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.av-threats-actions .av-btn { width: auto; }
 .av-table-wrap { margin-top: 12px; overflow-x: auto; }
 .av-table td { vertical-align: top; }
 .av-table .av-path { word-break: break-all; font-size: 12px; color: var(--text-muted); }

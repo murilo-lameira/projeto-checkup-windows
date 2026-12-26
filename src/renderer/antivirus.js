@@ -133,13 +133,13 @@ const AV_THREAT_STATUS = {
             if (data.cloud === true) avSetFact('avFactCloud', 'Ligada', 'good');
             else if (data.cloud === false) avSetFact('avFactCloud', 'Desligada', p.defenderUsable ? 'warn' : '');
             else avSetFact('avFactCloud', 'Indisponível');
-            avSetFact('avFactSignatures', d && d.signatureVersion ? `${d.signatureVersion} (${avFormatDate(d.signatureUpdated, 'data não informada')})` : 'Indisponível', def && Number(def.signatureAgeDays) > 7 ? 'warn' : '');
+            avSetFact('avFactSignatures', d && d.signatureVersion ? `${avFormatDate(d.signatureUpdated, 'Data não informada')} (${d.signatureVersion})` : 'Indisponível', def && Number(def.signatureAgeDays) > 7 ? 'warn' : '');
             avSetFact('avFactQuick', d ? avFormatDate(d.quickScanEnd, 'Nunca') : 'Indisponível');
             avSetFact('avFactFull', d ? avFormatDate(d.fullScanEnd, 'Nunca') : 'Indisponível');
 
             // Outro antivírus no comando: as ações do Defender não funcionam
             const blocked = p.defenderUsable === false;
-            ['btnAvQuick', 'btnAvFull', 'btnAvUpdate', 'btnAvThreats', 'btnAvRemove'].forEach((id) => {
+            ['btnAvQuick', 'btnAvFull', 'btnAvOffline', 'btnAvUpdate', 'btnAvThreats', 'btnAvRemove'].forEach((id) => {
                 const b = document.getElementById(id);
                 if (!b || (activeRoutineJob && activeRoutineJob.button === b)) return;
                 b.disabled = blocked;
@@ -205,6 +205,7 @@ CK_BOOT.push(function antivirusBoot() {
     [
         ['btnAvQuick', 'rapida', 'Verificação rápida'],
         ['btnAvFull', 'completa', 'Verificação completa', 'avFull'],
+        ['btnAvOffline', 'offline', 'Verificação offline', 'avOffline'],
         ['btnAvUpdate', 'atualizar', 'Atualização das definições'],
         ['btnAvThreats', 'ameacas', 'Leitura das ameaças'],
         ['btnAvRemove', 'remover', 'Remoção de ameaças', 'avRemove']

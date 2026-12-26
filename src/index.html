@@ -1153,15 +1153,20 @@
                     <div class="glass-panel av-scan-panel">
                         <span class="caption-caps">Verificar agora</span>
                         <p class="av-note">Quem verifica é o Microsoft Defender. O Windows pede permissão de Administrador.</p>
+                        <div class="av-scan-buttons">
                         <button id="btnAvQuick" class="btn-copper av-btn" type="button">
                             <span aria-hidden="true" class="material-symbols-outlined">bolt</span> Verificação rápida
                         </button>
                         <button id="btnAvFull" class="btn-copper av-btn" type="button">
                             <span aria-hidden="true" class="material-symbols-outlined">search</span> Verificação completa
                         </button>
+                        <button id="btnAvOffline" class="btn-copper av-btn" type="button">
+                            <span aria-hidden="true" class="material-symbols-outlined">restore</span> Verificação offline (reinicia o PC)
+                        </button>
                         <button id="btnAvUpdate" class="btn-copper av-btn" type="button">
                             <span aria-hidden="true" class="material-symbols-outlined">update</span> Atualizar definições
                         </button>
+                        </div>
                         <div id="avResult" class="av-result" role="status" hidden></div>
                     </div>
 
