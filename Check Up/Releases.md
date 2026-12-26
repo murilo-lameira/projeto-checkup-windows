@@ -25,7 +25,9 @@ Este documento consolida a evolução das versões do **Projeto CheckUP Windows*
 3. **⚡ Lote e status ([[Funcionalidades]]):**
    - Várias rotinas com um só UAC, progresso real e cancelamento (exit 8).
    - Status `done`, `partial` ou `error`. Antivírus e Core Isolation lidos de verdade.
-   - Economia medida pelo espaço livre antes e depois. `dns` com flush sem admin.
+   - Economia medida pelo espaço livre antes e depois. `dns` com flush sem admin (`Clear-DnsClientCache`).
+   - Modal da manutenção com resultado, motivo e tempo por etapa, e sinal de vida do processo.
+   - Corrigido o exit 43 que derrubava toda rotina elevada no primeiro build da 1.4.0.
    - Abertura com 3 processos PowerShell, no lugar de 6. Otimização sem processos por clique.
 4. **🎨 Design e acessibilidade ([[Design System]]):**
    - Navegação por teclado, foco visível, modais com foco preso e `prefers-reduced-motion`.

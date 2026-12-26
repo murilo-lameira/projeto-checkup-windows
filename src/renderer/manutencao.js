@@ -2,257 +2,390 @@
 // CheckUP Windows - Renderer: Manutenção Geral (modal com stepper)
 // Script clássico (sandbox, sem require). Funções e estado são globais compartilhados entre os
 // scripts de src/renderer/ (ordem em index.html); o boot da área roda no DOMContentLoaded.
+//
+// O que a tela mostra a cada momento:
+//  - cada etapa com o próprio estado (na fila, em curso, concluída, parcial, falhou, pulada,
+//    cancelada), o tempo dela e o motivo do resultado, aplicados assim que a etapa termina;
+//  - o painel "Agora" com a última mensagem da rotina e o sinal de vida do processo (o main
+//    reenvia o status a cada ~4 s com o PID conferido, mesmo quando o SFC/Winget não escreve nada).
 // =====================================================================
-let maintenanceModal, maintTimer, maintStepCounter, maintPercentText, maintProgressBar, maintTipText, maintFooter, maintSummaryText, btnCloseMaintenance, maintTimerInterval, maintStatusWatcher, maintElapsedSeconds, maintStepDefinitions;
+let maintenanceModal, maintTimer, maintStepCounter, maintPercentText, maintProgressBar, maintTipText, maintFooter, maintSummaryText, btnCloseMaintenance, maintTimerInterval, maintElapsedSeconds, maintStepDefinitions;
+let maintLive, maintLiveMeta, maintLiveHint, maintRun;
+
+const MAINT_STEPS = 6;
+// Sem novidade da rotina por este tempo: o painel explica que algumas etapas ficam paradas mesmo vivas
+const MAINT_QUIET_MS = 60000;
+// Sem nenhum evento do main por este tempo (nem o sinal de vida): algo travou na comunicação
+const MAINT_SILENT_MS = 15000;
+
+// Resultado de um item -> estado visual, selo e explicação padrão quando a rotina não deu mensagem
+const MAINT_OUTCOME_VIEW = {
+    done: { state: 'done', badge: 'Concluída' },
+    warning: { state: 'warn', badge: 'Com avisos' },
+    partial: { state: 'warn', badge: 'Parcial' },
+    cancelled: { state: 'skipped', badge: 'Cancelada', why: 'Cancelada por você antes de rodar ou no meio da etapa.' },
+    'uac-cancel': { state: 'skipped', badge: 'UAC recusado', why: 'A permissão de administrador foi recusada (ou a janela do UAC foi fechada), então esta etapa não rodou.' },
+    'no-admin': { state: 'skipped', badge: 'Pulada', why: 'Pulada porque o CheckUP está aberto como administrador; esta limpeza só roda no seu perfil, sem elevação.' },
+    admin: { state: 'error', badge: 'Sem permissão', why: 'O Windows não concedeu permissão de administrador para esta etapa.' },
+    error: { state: 'error', badge: 'Falhou', why: 'A rotina terminou com erro.' },
+    stalled: { state: 'error', badge: 'Sem resposta', why: 'A rotina parou de responder e foi abandonada.' },
+    'launch-fail': { state: 'error', badge: 'Não iniciou', why: 'Não foi possível iniciar o PowerShell desta etapa.' }
+};
+
+// Dica mostrada quando a etapa fica muito tempo sem mensagem nova, mas o processo segue vivo
+const MAINT_QUIET_HINT = {
+    sfc: 'O SFC costuma ficar vários minutos no mesmo ponto. Enquanto o processo estiver ativo, ele está trabalhando.',
+    dism: 'O DISM costuma parar em 20%, 40% ou 62% por vários minutos. Enquanto o processo estiver ativo, ele está trabalhando.',
+    winget: 'O Winget baixa e instala cada atualização em silêncio; programas grandes levam alguns minutos.',
+    trim: 'Em HDD a desfragmentação pode levar bastante tempo.',
+    temp: 'Pastas temporárias muito cheias levam mais tempo para varrer.'
+};
 
     function formatTimerDisplay(seconds) {
-        const mins = Math.floor(seconds / 60);
-        const secs = seconds % 60;
-        return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        const s = Math.max(0, Math.floor(seconds));
+        const h = Math.floor(s / 3600);
+        const mins = Math.floor((s % 3600) / 60);
+        const secs = s % 60;
+        const mmss = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        return h > 0 ? `${h}:${mmss}` : mmss;
     }
 
-    function resetMaintenanceUI() {
-        if (maintTimerInterval) { clearInterval(maintTimerInterval); maintTimerInterval = null; }
-        if (maintStatusWatcher) { clearInterval(maintStatusWatcher); maintStatusWatcher = null; }
+    // "agora", "12 s", "3 min", "1 h 05 min"
+    function formatAgo(ms) {
+        const s = Math.max(0, Math.round(ms / 1000));
+        if (s < 2) return 'agora';
+        if (s < 60) return `${s} s`;
+        const m = Math.floor(s / 60);
+        if (m < 60) return `${m} min`;
+        return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+    }
 
+    function maintStepEl(step) { return document.getElementById(`maintStep${step}`); }
+
+    // Desenha UMA etapa a partir do estado guardado em maintRun.steps[step]
+    function renderMaintStep(step) {
+        const el = maintStepEl(step);
+        const st = maintRun && maintRun.steps[step];
+        if (!el || !st) return;
+        const cls = { pending: 'pending', waiting: 'pending', running: 'running', done: 'done', warn: 'warn', error: 'error', skipped: 'skipped' }[st.state] || 'pending';
+        el.className = `maint-step-item step-state-${cls}`;
+        el.setAttribute('aria-current', st.state === 'running' ? 'step' : 'false');
+        const badge = el.querySelector('.maint-step-badge');
+        if (badge) {
+            const badgeCls = { pending: 'badge-pending', waiting: 'badge-pending', running: 'badge-running', done: 'badge-done', warn: 'badge-warn', error: 'badge-error', skipped: 'badge-skipped' }[st.state];
+            badge.className = `maint-step-badge ${badgeCls || 'badge-pending'}`;
+            badge.textContent = st.badge || 'Na fila';
+        }
+        const icon = el.querySelector('.step-num');
+        if (icon) icon.textContent = { running: '⚡', done: '✓', warn: '!', error: '✕', skipped: '–' }[st.state] || String(step);
+        const detail = el.querySelector('.maint-step-detail');
+        if (detail) {
+            detail.textContent = st.detail || '';
+            detail.hidden = !st.detail;
+        }
+        renderMaintStepTime(step);
+    }
+
+    function renderMaintStepTime(step) {
+        const el = maintStepEl(step);
+        const st = maintRun && maintRun.steps[step];
+        const t = el ? el.querySelector('.maint-step-time') : null;
+        if (!t || !st) return;
+        let ms = null;
+        if (st.state === 'running' && st.startedAt) ms = Date.now() - st.startedAt;
+        else if (st.durationMs !== null && st.durationMs !== undefined) ms = st.durationMs;
+        t.textContent = ms === null ? '' : (ms < 1000 && st.state !== 'running' ? '< 1 s' : formatTimerDisplay(ms / 1000));
+        t.title = st.state === 'running' ? 'Tempo nesta etapa' : (ms === null ? '' : 'Duração da etapa');
+    }
+
+    function newMaintRun(plan) {
+        const steps = {};
+        for (let s = 1; s <= MAINT_STEPS; s++) {
+            steps[s] = { state: 'pending', badge: 'Na fila', detail: '', startedAt: null, durationMs: null, indexes: [] };
+        }
+        plan.forEach((p, i) => steps[p.step].indexes.push(i));
+        return {
+            plan, steps, items: {}, current: null, currentStep: null, msg: '',
+            lastEventAt: Date.now(), lastChangeAt: Date.now(), alive: null, waitingUac: false, finished: false, cancelPending: false
+        };
+    }
+
+    function resetMaintenanceUI(plan) {
+        if (maintTimerInterval) { clearInterval(maintTimerInterval); maintTimerInterval = null; }
+        maintRun = newMaintRun(plan || []);
         maintElapsedSeconds = 0;
         if (maintTimer) maintTimer.innerText = '00:00';
-        if (maintStepCounter) maintStepCounter.innerText = 'Etapa 1 de 6';
         if (maintPercentText) maintPercentText.innerText = '0%';
-        if (maintProgressBar) maintProgressBar.style.width = '0%';
+        if (maintProgressBar) { maintProgressBar.style.width = '0%'; maintProgressBar.style.background = ''; }
         if (maintFooter) maintFooter.style.display = 'none';
-
-        for (let i = 1; i <= 6; i++) {
-            const stepEl = document.getElementById(`maintStep${i}`);
-            if (stepEl) {
-                stepEl.className = 'maint-step-item step-state-pending';
-                const badge = stepEl.querySelector('.maint-step-badge');
-                if (badge) {
-                    badge.className = 'maint-step-badge badge-pending';
-                    badge.innerText = 'Pendente';
-                }
-                const iconNum = stepEl.querySelector('.step-num');
-                if (iconNum) iconNum.innerText = String(i);
-            }
-        }
-
-        if (maintTipText) maintTipText.innerText = maintStepDefinitions[1].tip;
+        for (let s = 1; s <= MAINT_STEPS; s++) renderMaintStep(s);
+        renderMaintCounter();
+        setMaintLive('wait', 'Preparando', 'Iniciando a manutenção. O computador continua utilizável.', '');
     }
 
-    function startMaintenanceUI() {
-        resetMaintenanceUI();
+    function startMaintenanceUI(plan) {
+        resetMaintenanceUI(plan);
         isAppPaused = true;
         [btnCheckup, btnFullMaintenance, btnSchedule].forEach(btn => { if (btn) btn.disabled = true; });
-
         if (maintenanceModal) maintenanceModal.classList.remove('hidden');
-
+        const startedAt = Date.now();
+        // Um relógio só: cronômetro geral, tempo da etapa em curso e "atualizado há"
         maintTimerInterval = setInterval(() => {
-            maintElapsedSeconds++;
+            maintElapsedSeconds = Math.floor((Date.now() - startedAt) / 1000);
             if (maintTimer) maintTimer.innerText = formatTimerDisplay(maintElapsedSeconds);
+            if (maintRun && maintRun.currentStep) renderMaintStepTime(maintRun.currentStep);
+            renderMaintLiveness();
         }, 1000);
-
-        applyStepState(1, 'running');
     }
 
-    function applyStepState(stepNumber, state, customMessage) {
-        const step = Number(stepNumber);
-        if (step < 1 || step > 6) return;
-
-        // Marca todas as etapas anteriores como concluídas
-        for (let i = 1; i < step; i++) {
-            const prevEl = document.getElementById(`maintStep${i}`);
-            if (prevEl && !prevEl.classList.contains('step-state-done')) {
-                prevEl.className = 'maint-step-item step-state-done';
-                const badge = prevEl.querySelector('.maint-step-badge');
-                if (badge) { badge.className = 'maint-step-badge badge-done'; badge.innerText = 'Concluído'; }
-                const iconNum = prevEl.querySelector('.step-num');
-                if (iconNum) iconNum.innerText = '✓';
-            }
-        }
-
-        const currentEl = document.getElementById(`maintStep${step}`);
-        if (currentEl) {
-            const badge = currentEl.querySelector('.maint-step-badge');
-            const iconNum = currentEl.querySelector('.step-num');
-
-            if (state === 'running') {
-                currentEl.className = 'maint-step-item step-state-running';
-                if (badge) { badge.className = 'maint-step-badge badge-running'; badge.innerText = 'Em curso...'; }
-                if (iconNum) iconNum.innerText = '⚡';
-            } else if (state === 'done') {
-                currentEl.className = 'maint-step-item step-state-done';
-                if (badge) { badge.className = 'maint-step-badge badge-done'; badge.innerText = 'Concluído'; }
-                if (iconNum) iconNum.innerText = '✓';
-            } else if (state === 'error') {
-                currentEl.className = 'maint-step-item step-state-error';
-                if (badge) { badge.className = 'maint-step-badge badge-error'; badge.innerText = 'Aviso'; }
-                if (iconNum) iconNum.innerText = '!';
-            }
-        }
-
-        if (maintStepCounter) maintStepCounter.innerText = `Etapa ${step} de 6`;
-
-        // Cálculo gradual da porcentagem
-        const basePercent = Math.round(((step - 1) / 6) * 100);
-        const runningBonus = state === 'running' ? 10 : Math.round(100 / 6);
-        const currentPercent = Math.min(basePercent + runningBonus, 98);
-
-        if (maintProgressBar) maintProgressBar.style.width = `${currentPercent}%`;
-        if (maintPercentText) maintPercentText.innerText = `${currentPercent}%`;
-
-        if (maintStepDefinitions[step] && maintTipText) {
-            maintTipText.innerText = customMessage || maintStepDefinitions[step].tip;
-        }
+    // Contador honesto: quantas etapas terminaram e como, em vez de "Etapa N de 6"
+    function renderMaintCounter() {
+        if (!maintStepCounter || !maintRun) return;
+        const states = Object.values(maintRun.steps).map((s) => s.state);
+        const finished = states.filter((s) => ['done', 'warn', 'error', 'skipped'].includes(s)).length;
+        const parts = [`${finished} de ${MAINT_STEPS} etapas finalizadas`];
+        const err = states.filter((s) => s === 'error').length;
+        const warn = states.filter((s) => s === 'warn').length;
+        const skip = states.filter((s) => s === 'skipped').length;
+        if (err) parts.push(`${err} com falha`);
+        if (warn) parts.push(`${warn} parcial${warn > 1 ? 'is' : ''}`);
+        if (skip) parts.push(`${skip} não rodou`);
+        maintStepCounter.innerText = parts.join(' · ');
     }
 
-    function finishMaintenanceUI(success = true, errorMessage = '') {
-        if (maintTimerInterval) { clearInterval(maintTimerInterval); maintTimerInterval = null; }
-        if (maintStatusWatcher) { clearInterval(maintStatusWatcher); maintStatusWatcher = null; }
+    function setMaintLive(mode, meta, text, hint) {
+        if (maintLive) maintLive.className = `maint-live live-${mode}`;
+        if (maintLiveMeta) maintLiveMeta.textContent = meta || '';
+        if (maintTipText && text !== null && text !== undefined) maintTipText.textContent = text;
+        if (maintLiveHint) { maintLiveHint.textContent = hint || ''; maintLiveHint.hidden = !hint; }
+    }
 
-        if (success) {
-            for (let i = 1; i <= 6; i++) {
-                const stepEl = document.getElementById(`maintStep${i}`);
-                if (stepEl) {
-                    stepEl.className = 'maint-step-item step-state-done';
-                    const badge = stepEl.querySelector('.maint-step-badge');
-                    if (badge) { badge.className = 'maint-step-badge badge-done'; badge.innerText = 'Concluído'; }
-                    const iconNum = stepEl.querySelector('.step-num');
-                    if (iconNum) iconNum.innerText = '✓';
+    // Sinal de vida, recalculado a cada segundo a partir do último evento do main
+    function renderMaintLiveness() {
+        const run = maintRun;
+        if (!run || run.finished) return;
+        const now = Date.now();
+        const sinceEvent = now - run.lastEventAt;
+        const quiet = now - run.lastChangeAt;
+        const routine = run.current ? run.current.routineKey : '';
+        const label = (run.currentStep && maintStepDefinitions[run.currentStep]) ? maintStepDefinitions[run.currentStep].name : 'a manutenção';
+        if (run.waitingUac) {
+            setMaintLive('wait', `aguardando você · ${formatAgo(sinceEvent)}`, null,
+                'Confirme a janela de Controle de Conta de Usuário (UAC) do Windows. Se ela não apareceu, procure o ícone piscando na barra de tarefas.');
+            return;
+        }
+        if (run.alive === false) {
+            setMaintLive('dead', 'o processo não responde', null, `O processo de "${label}" não está mais ativo. O CheckUP vai registrar o resultado e seguir para a próxima etapa.`);
+            return;
+        }
+        if (sinceEvent > MAINT_SILENT_MS) {
+            setMaintLive('quiet', `sem sinal há ${formatAgo(sinceEvent)}`, null, 'O CheckUP não recebe notícias do processo. Se continuar assim por vários minutos, use "Cancelar manutenção".');
+            return;
+        }
+        const aliveTxt = run.alive === true ? 'processo ativo · ' : '';
+        if (quiet >= MAINT_QUIET_MS) {
+            setMaintLive('quiet', `${aliveTxt}sem mensagem nova há ${formatAgo(quiet)}`, null,
+                MAINT_QUIET_HINT[routine] || 'Algumas etapas ficam um bom tempo sem mudar de mensagem. Enquanto o processo estiver ativo, ele está trabalhando.');
+            return;
+        }
+        const ago = formatAgo(quiet);
+        setMaintLive(run.alive === true ? 'ok' : 'wait', `${aliveTxt}atualizado ${ago === 'agora' ? 'agora' : 'há ' + ago}`, null, run.cancelPending ? 'Cancelamento pedido: a etapa atual termina com segurança antes de parar.' : '');
+    }
+
+    // Recalcula o estado de uma etapa a partir dos itens dela (a etapa 2 tem dois: perfil e Windows\Temp)
+    function refreshMaintStep(step) {
+        const run = maintRun;
+        const st = run.steps[step];
+        const results = st.indexes.map((i) => run.items[i]).filter(Boolean);
+        const allDone = results.length === st.indexes.length && st.indexes.length > 0;
+        const running = run.current && st.indexes.includes(run.current.index) && !run.items[run.current.index];
+        if (results.length) {
+            const durs = results.map((r) => r.durationMs).filter((d) => Number.isFinite(d));
+            if (durs.length) st.durationMs = durs.reduce((a, b) => a + b, 0);
+        }
+        if (allDone) {
+            const views = results.map((r) => MAINT_OUTCOME_VIEW[r.outcome] || MAINT_OUTCOME_VIEW.error);
+            const ok = views.filter((v) => v.state === 'done' || v.state === 'warn').length;
+            let view;
+            if (views.every((v) => v.state === 'done')) view = views[0];
+            else if (ok > 0) view = views.find((v) => v.state === 'warn') || { state: 'warn', badge: 'Parcial' };
+            else if (views.every((v) => v.state === 'skipped')) view = views[0];
+            else view = views.find((v) => v.state === 'error') || views[0];
+            st.state = view.state;
+            st.badge = view.badge;
+            // Motivo: a mensagem da própria rotina; com vários itens, cada um com seu rótulo
+            const lines = results.map((r) => {
+                const v = MAINT_OUTCOME_VIEW[r.outcome] || MAINT_OUTCOME_VIEW.error;
+                let why = (r.msg || '').trim() || v.why || '';
+                if (r.outcome === 'error' && Number.isInteger(r.exitCode) && r.exitCode !== 0 && !/c[oó]digo/i.test(why)) why += ` (código ${r.exitCode})`;
+                if (results.length > 1) {
+                    const tag = r.modo === 'user' ? 'Perfil' : (r.modo === 'system' ? 'Windows' : (r.modo || r.routineKey));
+                    return `${tag}: ${why}`;
                 }
-            }
-
-            if (maintStepCounter) maintStepCounter.innerText = 'Etapas Finalizadas (6 de 6)';
-            if (maintPercentText) maintPercentText.innerText = '100%';
-            if (maintProgressBar) {
-                maintProgressBar.style.width = '100%';
-                maintProgressBar.style.background = 'linear-gradient(90deg, #cf663f, #10b981)';
-            }
-            if (maintTipText) {
-                maintTipText.innerText = 'Todos os módulos de otimização e verificação foram concluídos com sucesso!';
-            }
-            if (maintSummaryText) {
-                maintSummaryText.innerText = `Manutenção concluída em ${formatTimerDisplay(maintElapsedSeconds)}! Sistema 100% verificado.`;
-            }
-        } else {
-            for (let i = 1; i <= 6; i++) {
-                const stepEl = document.getElementById(`maintStep${i}`);
-                if (stepEl) {
-                    if (stepEl.classList.contains('step-state-running') || (!stepEl.classList.contains('step-state-done') && i === 1)) {
-                        stepEl.className = 'maint-step-item step-state-error';
-                        const badge = stepEl.querySelector('.maint-step-badge');
-                        if (badge) { badge.className = 'maint-step-badge badge-error'; badge.innerText = 'Interrompido'; }
-                        const iconNum = stepEl.querySelector('.step-num');
-                        if (iconNum) iconNum.innerText = '✕';
-                    } else if (stepEl.classList.contains('step-state-pending')) {
-                        const badge = stepEl.querySelector('.maint-step-badge');
-                        if (badge) { badge.className = 'maint-step-badge badge-pending'; badge.innerText = 'Não executado'; }
-                    }
-                }
-            }
-
-            if (maintStepCounter) maintStepCounter.innerText = 'Manutenção Interrompida';
-            if (maintProgressBar) {
-                maintProgressBar.style.background = '#ef4444';
-            }
-            if (maintTipText) {
-                maintTipText.innerText = errorMessage || 'A manutenção foi finalizada com observações ou cancelada no prompt UAC.';
-            }
-            if (maintSummaryText) {
-                maintSummaryText.innerText = 'Rotina interrompida. Verifique permissões de Administrador e tente novamente.';
-            }
+                return why;
+            }).filter(Boolean);
+            st.detail = lines.join(' · ');
+            if (st.durationMs === null && st.startedAt) st.durationMs = Date.now() - st.startedAt;
+            if (run.currentStep === step) run.currentStep = null;
+        } else if (running) {
+            st.state = 'running';
+            st.badge = run.waitingUac ? 'Aguardando UAC' : (run.cancelPending ? 'Cancelando...' : 'Em curso');
+            if (!st.startedAt) st.startedAt = Date.now();
+            st.detail = '';
+        } else if (results.length) {
+            // Parte da etapa terminou e o resto roda em outro trecho (ex.: Windows\Temp depois do UAC)
+            st.state = 'waiting';
+            st.badge = 'Continua adiante';
+            st.detail = 'Parte desta etapa já rodou; o restante precisa de permissão de administrador e roda em seguida.';
         }
-
-        if (maintFooter) maintFooter.style.display = 'flex';
+        renderMaintStep(step);
     }
 
-    // Selo de uma etapa sem marcar as anteriores (a ordem real do lote difere da ordem visual)
-    function setMaintStepBadge(step, state, msg) {
-        const el = document.getElementById(`maintStep${step}`);
-        if (!el) return;
-        const badge = el.querySelector('.maint-step-badge');
-        const iconNum = el.querySelector('.step-num');
-        if (state === 'running') {
-            el.className = 'maint-step-item step-state-running';
-            if (badge) { badge.className = 'maint-step-badge badge-running'; badge.innerText = 'Em curso...'; }
-            if (iconNum) iconNum.innerText = '⚡';
-            if (maintStepCounter) maintStepCounter.innerText = `Etapa ${step} de 6`;
-            if (maintTipText) maintTipText.innerText = msg || (maintStepDefinitions[step] ? maintStepDefinitions[step].tip : '');
-        } else if (state === 'running-done') {
-            // Saiu da etapa: o resultado real é aplicado no fim (finishMaintenanceWithResults)
-            el.className = 'maint-step-item step-state-pending';
-            if (badge) { badge.className = 'maint-step-badge badge-pending'; badge.innerText = 'Aguardando resultado'; }
-            if (iconNum) iconNum.innerText = String(step);
-        } else if (state === 'done') {
-            el.className = 'maint-step-item step-state-done';
-            if (badge) { badge.className = 'maint-step-badge badge-done'; badge.innerText = 'Concluído'; }
-            if (iconNum) iconNum.innerText = '✓';
-        } else if (state === 'warn') {
-            el.className = 'maint-step-item step-state-error';
-            if (badge) { badge.className = 'maint-step-badge badge-error'; badge.innerText = msg || 'Aviso'; }
-            if (iconNum) iconNum.innerText = '!';
-        } else if (state === 'skipped') {
-            el.className = 'maint-step-item step-state-pending';
-            if (badge) { badge.className = 'maint-step-badge badge-pending'; badge.innerText = msg || 'Não executado'; }
-            if (iconNum) iconNum.innerText = String(step);
-        }
+    function applyFinishedItems(list) {
+        if (!Array.isArray(list) || !maintRun) return;
+        const touched = new Set();
+        list.forEach((f) => {
+            if (!f || !Number.isInteger(f.index) || !maintRun.plan[f.index]) return;
+            const planned = maintRun.plan[f.index];
+            maintRun.items[f.index] = { ...f, routineKey: f.routineKey || planned.routineKey, modo: typeof f.modo === 'string' ? f.modo : planned.modo };
+            touched.add(maintRun.plan[f.index].step);
+        });
+        touched.forEach((step) => refreshMaintStep(step));
+        if (touched.size) renderMaintCounter();
     }
 
-    function setMaintPercent(percent, step) {
+    function setMaintPercent(percent) {
         const pct = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
         if (maintProgressBar) maintProgressBar.style.width = `${pct}%`;
         if (maintPercentText) maintPercentText.innerText = `${pct}%`;
-        if (step && maintStepCounter) maintStepCounter.innerText = `Etapa ${step} de 6`;
     }
 
-    // Botão "Cancelar" no modal (criado uma vez, com a classe de botão do app)
+    function scrollMaintStepIntoView(step) {
+        const el = maintStepEl(step);
+        if (!el || typeof el.scrollIntoView !== 'function') return;
+        const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        el.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+    }
+
+    // Um evento do lote (main): segment-start | progress | heartbeat | segment-end
+    function handleMaintProgress(p) {
+        const run = maintRun;
+        if (!p || !run || run.finished) return;
+        const now = Date.now();
+        run.lastEventAt = now;
+        run.cancelPending = p.cancelPending === true;
+        if (Number.isFinite(p.percent)) setMaintPercent(p.percent);
+        applyFinishedItems(p.finished);
+
+        if (p.kind === 'segment-end') {
+            run.waitingUac = false;
+            run.current = null;
+            renderMaintLiveness();
+            return;
+        }
+
+        const item = Number.isInteger(p.index) ? run.plan[p.index] : null;
+        if (!item) return;
+        const prevStep = run.currentStep;
+        run.current = { index: p.index, routineKey: item.routineKey };
+        run.waitingUac = p.kind === 'segment-start' && p.viaUac === true;
+        if (p.kind === 'heartbeat') {
+            run.alive = p.alive === true ? true : (p.alive === false ? false : run.alive);
+            run.lastChangeAt = now - (Number(p.quietMs) || 0);
+        } else {
+            run.alive = p.kind === 'progress' ? true : null;
+            run.lastChangeAt = now;
+        }
+
+        if (!run.items[p.index]) {
+            run.currentStep = item.step;
+            refreshMaintStep(item.step);
+            if (prevStep !== item.step) { renderMaintCounter(); scrollMaintStepIntoView(item.step); }
+        }
+        if (prevStep && prevStep !== item.step && run.steps[prevStep].state === 'running') {
+            // Etapa anterior saiu de cena sem resultado ainda: deixa de parecer "em curso"
+            const st = run.steps[prevStep];
+            st.state = 'waiting';
+            st.badge = 'Aguardando resultado';
+            renderMaintStep(prevStep);
+        }
+
+        const def = maintStepDefinitions[item.step];
+        let text;
+        if (run.waitingUac) text = `Pedindo permissão de administrador para: ${p.indexes ? [...new Set(p.indexes.map((i) => maintStepDefinitions[run.plan[i].step].name))].join(', ') : def.name}.`;
+        else if (p.msg) text = String(p.msg).replace(/^Lote: \d+ de \d+ - /, '');
+        else text = def ? def.tip : '';
+        if (run.cancelPending && text) text = text.replace(/^Cancelamento pedido: /, '');
+        if (text) { run.msg = text; if (maintTipText) maintTipText.textContent = run.waitingUac || !def ? text : `${def.name}: ${text}`; }
+        renderMaintLiveness();
+    }
+
+    // Botão "Cancelar" no painel "Agora" (fica no index.html)
     function ensureMaintCancelButton() {
-        let btn = document.getElementById('btnCancelMaintenance');
-        if (btn) return btn;
-        const anchor = maintTipText ? maintTipText.parentElement : null;
-        if (!anchor) return null;
-        btn = document.createElement('button');
-        btn.type = 'button';
-        btn.id = 'btnCancelMaintenance';
-        btn.className = 'btn-copper';
-        btn.style.cssText = 'margin-top: 10px; padding: 8px 14px; font-size: 12px;';
-        btn.textContent = 'Cancelar manutenção';
-        btn.style.display = 'none';
-        btn.addEventListener('click', () => { btn.disabled = true; requestActiveCancel(); });
-        anchor.appendChild(btn);
+        const btn = document.getElementById('btnCancelMaintenance');
+        if (btn && !btn.dataset.bound) {
+            btn.dataset.bound = '1';
+            btn.addEventListener('click', () => {
+                btn.disabled = true;
+                btn.textContent = 'Cancelando...';
+                if (maintRun) maintRun.cancelPending = true;
+                requestActiveCancel();
+            });
+        }
         return btn;
     }
 
-    // Resultado real por etapa (done/partial/erro/cancelado) a partir do lote
+    // Resultado final (autoritativo) por etapa a partir do lote
     function finishMaintenanceWithResults(plan, res) {
         if (maintTimerInterval) { clearInterval(maintTimerInterval); maintTimerInterval = null; }
+        const run = maintRun || newMaintRun(plan);
         const results = res && Array.isArray(res.results) ? res.results : [];
-        const byStep = {};
-        plan.forEach((p, i) => { (byStep[p.step] = byStep[p.step] || []).push(results[i] || { outcome: 'launch-fail' }); });
-        for (let step = 1; step <= 6; step++) {
-            const list = byStep[step] || [];
-            const outs = list.map((r) => r.outcome);
-            if (outs.length && outs.every((o) => o === 'done')) setMaintStepBadge(step, 'done');
-            else if (outs.some((o) => o === 'cancelled') && !outs.some(isOkOutcome)) setMaintStepBadge(step, 'skipped', 'Cancelado');
-            else if (outs.every((o) => o === 'uac-cancel')) setMaintStepBadge(step, 'skipped', 'UAC recusado');
-            else if (outs.every((o) => o === 'no-admin')) setMaintStepBadge(step, 'skipped', 'Pulado (app elevado)');
-            else if (outs.some(isOkOutcome)) setMaintStepBadge(step, 'warn', 'Parcial');
-            else setMaintStepBadge(step, 'warn', 'Falhou');
-        }
+        run.current = null;
+        run.waitingUac = false;
+        applyFinishedItems(plan.map((p, i) => {
+            const r = results[i] || { routineKey: p.routineKey, modo: p.modo, outcome: 'launch-fail' };
+            const st = r.status && typeof r.status === 'object' ? r.status : {};
+            const prev = run.items[i];
+            return {
+                index: i, routineKey: r.routineKey || p.routineKey, modo: r.modo || p.modo, outcome: r.outcome,
+                msg: typeof st.msg === 'string' ? st.msg : (prev ? prev.msg : ''),
+                durationMs: Number.isFinite(st.durationMs) ? st.durationMs : (prev ? prev.durationMs : null),
+                exitCode: Number.isInteger(r.exitCode) ? r.exitCode : null
+            };
+        }));
+        run.finished = true;
+        run.currentStep = null;
+
         const summary = describeBatchResults(results);
         const outcome = res ? res.outcome : 'launch-fail';
-        if (maintPercentText && outcome === 'done') maintPercentText.innerText = '100%';
+        const states = Object.values(run.steps).map((s) => s.state);
+        const okSteps = states.filter((s) => s === 'done').length;
+        let freed = 0;
+        results.forEach((r) => { if (isOkOutcome(r.outcome)) freed += routineFreedMB(r.status).mb; });
+        const freedTxt = freed > 0 ? ` ${freed.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB liberados.` : '';
+
+        // Todas as etapas chegaram ao fim (com ou sem falha): a barra fecha; a cor diz como foi
+        if (outcome !== 'cancelled') setMaintPercent(100);
         if (maintProgressBar) {
-            if (outcome === 'done') maintProgressBar.style.width = '100%';
-            maintProgressBar.style.background = outcome === 'done' ? 'linear-gradient(90deg, #cf663f, #10b981)' : (outcome === 'partial' || outcome === 'cancelled' ? '#fbbf24' : '#ef4444');
+            maintProgressBar.style.background = outcome === 'done'
+                ? 'linear-gradient(90deg, var(--copper-primary), var(--emerald-healthy))'
+                : (outcome === 'partial' || outcome === 'cancelled' || outcome === 'uac-cancel' ? 'var(--amber-warning)' : 'var(--red-critical)');
         }
-        const titles = { done: 'Etapas Finalizadas (6 de 6)', partial: 'Manutenção Concluída com Avisos', cancelled: 'Manutenção Cancelada', 'uac-cancel': 'Manutenção Cancelada (UAC)' };
-        if (maintStepCounter) maintStepCounter.innerText = titles[outcome] || 'Manutenção Interrompida';
-        if (maintTipText) maintTipText.innerText = summary;
+        renderMaintCounter();
+        const head = {
+            done: 'Tudo certo: as 6 etapas foram concluídas.',
+            partial: `${okSteps} de ${MAINT_STEPS} etapas concluídas sem ressalvas. Veja o motivo embaixo de cada etapa marcada.`,
+            cancelled: 'Manutenção cancelada. As etapas que já tinham rodado mantêm o resultado.',
+            'uac-cancel': 'A permissão de administrador foi recusada; só as etapas sem elevação rodaram.'
+        }[outcome] || 'A manutenção não conseguiu concluir as etapas. O motivo de cada falha está embaixo dela.';
+        setMaintLive('final', `encerrada em ${formatTimerDisplay(maintElapsedSeconds)}`, head + freedTxt, '');
         if (maintSummaryText) {
             maintSummaryText.innerText = outcome === 'done'
                 ? `Manutenção concluída em ${formatTimerDisplay(maintElapsedSeconds)}.`
-                : `Manutenção encerrada em ${formatTimerDisplay(maintElapsedSeconds)} com resultado ${outcome === 'partial' ? 'parcial' : (outcome === 'cancelled' ? 'cancelado' : 'incompleto')}. Veja o detalhe de cada etapa.`;
+                : `Manutenção encerrada em ${formatTimerDisplay(maintElapsedSeconds)}: ${okSteps} de ${MAINT_STEPS} etapas concluídas.`;
         }
+        const summaryBox = maintSummaryText ? maintSummaryText.parentElement : null;
+        if (summaryBox) summaryBox.classList.toggle('is-warn', outcome !== 'done');
         if (maintFooter) maintFooter.style.display = 'flex';
         if (outcome === 'done') setStatus('success', 'Manutenção Concluída', summary);
         else if (outcome === 'partial' || outcome === 'cancelled') setStatus('warning', outcome === 'cancelled' ? 'Manutenção Cancelada' : 'Manutenção Concluída com Avisos', summary);
@@ -262,7 +395,7 @@ let maintenanceModal, maintTimer, maintStepCounter, maintPercentText, maintProgr
     }
 
 CK_BOOT.push(function manutencaoBoot() {
-    // === SISTEMA DE MODAL DE MANUTENÇÃO COM STEPPER (PROGRESSO EM TEMPO REAL) ===
+    // === MODAL DE MANUTENÇÃO COM STEPPER (PROGRESSO EM TEMPO REAL) ===
     maintenanceModal = document.getElementById('maintenanceModal');
     maintTimer = document.getElementById('maintTimer');
     maintStepCounter = document.getElementById('maintStepCounter');
@@ -272,18 +405,21 @@ CK_BOOT.push(function manutencaoBoot() {
     maintFooter = document.getElementById('maintFooter');
     maintSummaryText = document.getElementById('maintSummaryText');
     btnCloseMaintenance = document.getElementById('btnCloseMaintenance');
+    maintLive = document.getElementById('maintLive');
+    maintLiveMeta = document.getElementById('maintLiveMeta');
+    maintLiveHint = document.getElementById('maintLiveHint');
 
     maintTimerInterval = null;
-    maintStatusWatcher = null;
     maintElapsedSeconds = 0;
+    maintRun = null;
 
     maintStepDefinitions = {
-        1: { name: 'Otimização de Rede e DNS', tip: 'Liberando o cache de resolução DNS.' },
-        2: { name: 'Limpeza de Arquivos Temporários', tip: 'Eliminando caches residuais e arquivos temporários do usuário e sistema.' },
-        3: { name: 'Integridade de Arquivos (SFC)', tip: 'O comando SFC examina e repara arquivos protegidos do Windows. Essa etapa costuma levar de 3 a 8 minutos. O sistema está respondendo normalmente.' },
-        4: { name: 'Restauração de Imagem (DISM)', tip: 'O DISM consulta o repositório de componentes do Windows para reparar a imagem do sistema. Isso pode demorar alguns minutos. Não feche a janela.' },
-        5: { name: 'Otimização de Armazenamento (TRIM)', tip: 'ReTrim (SSD) ou desfragmentação (HDD) no volume do sistema.' },
-        6: { name: 'Atualizações de Programas (Winget)', tip: 'Verificando se há atualizações de segurança e novas versões para os programas instalados via Winget.' }
+        1: { name: 'Rede e DNS', tip: 'Liberando o cache de resolução DNS.' },
+        2: { name: 'Temporários', tip: 'Apagando arquivos temporários do perfil e do Windows.' },
+        3: { name: 'SFC', tip: 'Verificando e reparando arquivos protegidos do Windows (sfc /scannow). Costuma levar de 3 a 15 minutos.' },
+        4: { name: 'DISM', tip: 'Reparando a imagem de componentes do Windows (/RestoreHealth). Pode levar vários minutos.' },
+        5: { name: 'TRIM', tip: 'ReTrim (SSD) ou desfragmentação (HDD) no volume do sistema.' },
+        6: { name: 'Winget', tip: 'Instalando em silêncio as atualizações de programas disponíveis no Winget.' }
     };
 
     if (btnCloseMaintenance) {
@@ -301,9 +437,6 @@ CK_BOOT.push(function manutencaoBoot() {
                 showToast('warning', 'Operação em Andamento', 'Aguarde a conclusão da tarefa atual antes de iniciar outra.');
                 return;
             }
-            startMaintenanceUI();
-            setStatus('warning', 'Manutenção em Andamento', 'Executando limpeza, SFC, DISM, TRIM e Winget. Acompanhe as etapas no painel central.');
-
             // Um só caminho (ExecutarRotina.ps1 -Rotina lote), igual às rotinas individuais:
             // [cache DNS + %TEMP% do perfil] sem elevação -> [Windows\Temp, SFC, DISM, TRIM] num único
             // processo elevado (um UAC) -> [Winget] sem elevação. Progresso real pelo campo percent.
@@ -316,26 +449,18 @@ CK_BOOT.push(function manutencaoBoot() {
                 { routineKey: 'trim', modo: '', step: 5 },
                 { routineKey: 'winget', modo: '', step: 6 }
             ];
+            startMaintenanceUI(plan);
+            setStatus('warning', 'Manutenção em Andamento', 'Executando limpeza, SFC, DISM, TRIM e Winget. Acompanhe as etapas no painel central.');
             isIndividualRoutineRunning = true;
             const cancelBtn = ensureMaintCancelButton();
-            if (cancelBtn) { cancelBtn.style.display = ''; cancelBtn.disabled = false; }
-            let lastStep = 0;
+            if (cancelBtn) { cancelBtn.hidden = false; cancelBtn.disabled = false; cancelBtn.textContent = 'Cancelar manutenção'; }
             const res = await runRoutineBatch(plan.map((p) => ({ routineKey: p.routineKey, modo: p.modo })), {
                 onJobId: (jobId) => { activeRoutineJob = { jobId, button: cancelBtn, name: 'Manutenção Geral' }; },
-                onProgress: (p) => {
-                    if (!p) return;
-                    const item = Number.isInteger(p.index) ? plan[p.index] : null;
-                    if (item && item.step !== lastStep) {
-                        if (lastStep) setMaintStepBadge(lastStep, 'running-done');
-                        lastStep = item.step;
-                    }
-                    if (item) setMaintStepBadge(item.step, 'running', p.cancelPending ? 'Cancelando: aguardando a etapa atual terminar com segurança...' : p.msg);
-                    setMaintPercent(p.percent, item ? item.step : null);
-                }
+                onProgress: handleMaintProgress
             });
             isIndividualRoutineRunning = false;
             activeRoutineJob = null;
-            if (cancelBtn) cancelBtn.style.display = 'none';
+            if (cancelBtn) cancelBtn.hidden = true;
             finishMaintenanceWithResults(plan, res);
         });
     }

@@ -571,6 +571,18 @@ if (!SANDBOX) {
   t(`hash correto -> exit 0 (obtido ${c3})`, () => assert.strictEqual(c3, 0));
   t('corpo usa a cópia protegida ($CheckupCoreDir)', () => assert.ok(fs.readFileSync(m3, 'utf8').endsWith(path.join('CheckUP', 'core'))));
   t('cópia idêntica ao core', () => assert.strictEqual(Buffer.compare(fs.readFileSync(copied), fs.readFileSync(path.join(ROOT, 'core', 'ExecutarRotina.ps1'))), 0));
+  fs.rmSync(fakeRoot, { recursive: true, force: true });
+  // Caminho real da ACL protegida (Initialize-CkDir/New-CkSec/Test-CkDir), com o SID do usuário
+  // no lugar de Administradores. Regressão: variáveis do PowerShell ignoram maiúsculas, e os SIDs
+  // $S/$A/$U eram sombreados por $s/$a/$u locais (exit 43 em toda rotina elevada da 1.4.0).
+  const userSid = spawnSync(ps.POWERSHELL_EXE, ['-NoProfile', '-NonInteractive', '-Command', '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value'], { encoding: 'utf8' }).stdout.trim();
+  const buildAcl = (marker) => build(v.hashes, marker, false).replace("$ckSidAdm='S-1-5-32-544'", `$ckSidAdm=${ps.psSingleQuote(userSid)}`);
+  const m4 = path.join(base, 'marker4.txt');
+  const c4 = runPs(buildAcl(m4));
+  t(`ACL protegida criada e conferida -> exit 0 (obtido ${c4})`, () => assert.ok(c4 === 0 && fs.existsSync(m4)));
+  const m5 = path.join(base, 'marker5.txt');
+  const c5 = runPs(buildAcl(m5));
+  t(`pasta protegida existente é aceita na 2ª execução -> exit 0 (obtido ${c5})`, () => assert.ok(c5 === 0 && fs.existsSync(m5)));
   fs.rmSync(base, { recursive: true, force: true });
 }
 
@@ -704,6 +716,24 @@ ipcAsync.push(async () => {
       assert.strictEqual(calls.unelevated, 0);
       assert.match(decode(calls.inherited[0]), /'-Lote','dns:flush,sfc'/);
       assert.strictEqual(res.results[2].outcome, 'no-admin');
+    });
+    await at('lote: progresso anuncia início e fim de cada trecho com o resultado de cada item (UI da manutenção)', async () => {
+      const reqs = routines.validateBatchRequest([{ routineKey: 'dns', modo: 'flush' }, { routineKey: 'sfc' }, { routineKey: 'temp', modo: 'user' }]);
+      const events = [];
+      const res = await routines.runBatch(reqs, { onProgress: (p) => events.push(p) }, null, { appElevated: true });
+      assert.ok(events.length >= 2, 'sem eventos');
+      assert.ok(events.every((p) => Number.isFinite(p.percent)), 'evento sem percent');
+      const start = events.find((p) => p.kind === 'segment-start');
+      assert.ok(start && start.elevate === true && start.viaUac === false, 'segment-start ausente ou com UAC indevido (app elevado)');
+      assert.deepStrictEqual(start.indexes, [0, 1]);
+      const end = events.filter((p) => p.kind === 'segment-end').pop();
+      assert.ok(end, 'segment-end ausente');
+      assert.deepStrictEqual(end.finished.map((f) => f.index), [0, 1]);
+      end.finished.forEach((f, k) => assert.strictEqual(f.outcome, res.results[k].outcome));
+      // runRoutine (uma rotina) não repassa os eventos de trecho
+      const single = [];
+      await routines.runRoutine(routines.validateRoutineRequest('sfc', {}), { onProgress: (p) => single.push(p) }, null, { appElevated: true });
+      assert.ok(single.every((p) => p.status === 'running'), 'runRoutine repassou evento de trecho');
     });
     await at('P2: app elevado, duplicates apply (perfil) -> no-admin sem preparar nada', async () => {
       const root = routines.getDuplicatesRoot();
