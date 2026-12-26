@@ -34,7 +34,7 @@ O CheckUP é um app desktop em [[Arquitetura|Electron]] e [[Manutenção e Scrip
 ---
 
 ## 🛡️ Pilares Invioláveis do Projeto
-- **Zero executáveis de terceiros:** só ferramentas e APIs da Microsoft.
+- **Zero executáveis de terceiros:** só ferramentas e APIs da Microsoft. Única exceção: o ClamAV, opcional.
 - **100% offline-first:** ApexCharts e fontes empacotados localmente. Sem CDN.
 - **Elevação mínima:** processo elevado não toca a pasta do usuário. Limpeza de perfil roda sem UAC.
 - **Resiliência:** dashboard com fallback imediato e blindagem portátil contra auto-deleção (`-Exclude "*checkup*"`).

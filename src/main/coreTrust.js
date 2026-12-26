@@ -26,7 +26,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { psSingleQuote } = require('./ps');
 
-const CORE_FILES = ['ExecutarRotina.ps1', 'RotinasLimpeza.ps1', 'PastaStatusElevada.ps1', 'checkup.ps1'];
+const CORE_FILES = ['ExecutarRotina.ps1', 'RotinasLimpeza.ps1', 'PastaStatusElevada.ps1', 'checkup.ps1', 'AnaliseAmeacas.ps1', 'VerificacaoClamAv.ps1'];
 const CORE_FILE_RE = /^[A-Za-z0-9_]+\.ps1$/;
 const MANIFEST_PATH = path.join(__dirname, 'core-manifest.json');
 const EXIT_CORE_TAMPERED = 42;

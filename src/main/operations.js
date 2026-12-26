@@ -442,9 +442,21 @@ async function getSecurityStatus({ fresh = false } = {}) {
 
 // Aba Antivírus: últimas verificações, definições e ameaças que o Defender mostra sem elevação
 async function getAntivirusDetails({ fresh = false } = {}) {
-  const r = await snapshot.get('antivirus', { force: fresh });
-  if (!r.ok || !r.data) return { ok: false, error: r.error || '' };
-  return { ok: true, data: r.data };
+  const [r, clamav] = await Promise.all([snapshot.get('antivirus', { force: fresh }), getClamState()]);
+  if (!r.ok || !r.data) return { ok: false, error: r.error || '', clamav };
+  return { ok: true, data: r.data, clamav };
+}
+
+// ClamAV instalado e data da última lista de vírus. dbUpdated null = nunca baixada (ou app elevado,
+// que não lê a pasta do usuário). Só para a tela: quem confere a assinatura é a rotina 'clamav'.
+async function getClamState({
+  installDir = path.join(process.env.ProgramFiles || 'C:\\Program Files', 'ClamAV'),
+  dataDir = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'CheckUP', 'clamav')
+} = {}) {
+  const mtime = (p) => fs.promises.stat(p).then((s) => (s.isFile() ? s.mtime.toISOString() : null), () => null);
+  const installed = (await mtime(path.join(installDir, 'clamscan.exe'))) !== null;
+  const elevated = await ps.isAppElevated().catch(() => true);
+  return { installed, elevated, dbUpdated: elevated ? null : await mtime(path.join(dataDir, 'atualizado.txt')) };
 }
 
 // =====================================================================
@@ -521,6 +533,7 @@ module.exports = {
   getWastedSpace,
   getSecurityStatus,
   getAntivirusDetails,
+  getClamState,
   getBatteryCharge,
   getBatteryDetails,
   openBatteryReport,

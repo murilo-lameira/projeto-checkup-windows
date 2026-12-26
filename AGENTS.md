@@ -51,7 +51,7 @@ Este documento formaliza os papéis, responsabilidades e o fluxo de trabalho col
 
 ## 🛡️ Regras Invioláveis do Projeto
 
-1. **Zero Executáveis de Terceiros:** Não são permitidos instaladores ou executáveis `.exe` externos. Toda a automação utiliza ferramentas que já acompanham o Windows (`DISM`, `sfc`, `winget`, `Get-CimInstance`, `defrag`, etc.).
+1. **Zero Executáveis de Terceiros:** Não são permitidos instaladores ou executáveis `.exe` externos. Toda a automação utiliza ferramentas que já acompanham o Windows (`DISM`, `sfc`, `winget`, `Get-CimInstance`, `defrag`, etc.). **Única exceção, aprovada pelo dono (dez/2026):** o motor ClamAV, instalado pelo `winget` a pedido do usuário e nunca empacotado no CheckUP.
 2. **Escapes de PowerShell e CMD:** Em chamadas via `child_process.exec`, atentar para variáveis PowerShell consumidas indevidamente pelo `cmd.exe`. Use scripts `.ps1` dedicados ou aspas simples.
 3. **Identidade Visual Consistente:** Seguir estritamente o Dark Glassmorphism (`rgba(19, 23, 34, 0.72)` com `backdrop-filter: blur(16px)`), acentos em Cobre (`.btn-copper`) e feedback com toasts e steppers animados.
 4. **Sincronia com o Obsidian:** Código sem documentação atualizada é considerado incompleto. O agente `checkup_doc` deve manter `Check Up/Funcionalidades.md` e demais notas com wikilinks `[[...]]` perfeitamente alinhadas com cada release.

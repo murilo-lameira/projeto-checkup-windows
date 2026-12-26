@@ -24,11 +24,13 @@ const ROUTINE_MODES = {
   browserclean: [''], explorerclean: [''], thumbclean: [''],
   regclean: ['', 'apply', 'applyuser'],
   recyclebin: [''], duplicates: ['', 'apply'], cloudclean: [''], driveraudit: [''], processfreeze: [''],
-  antivirus: ['rapida', 'completa', 'offline', 'atualizar', 'remover', 'ameacas']
+  antivirus: ['rapida', 'completa', 'offline', 'atualizar', 'remover', 'ameacas'],
+  analise: [''],
+  clamav: ['instalar', 'atualizar', 'rapida', 'completa']
 };
 
 // Timeouts por rotina (minutos); demais: 5 min
-const ROUTINE_TIMEOUT_MINUTES = { sfc: 60, dism: 60, winsxs: 60, winget: 30, wupdate: 30, driveraudit: 30, duplicates: 20, 'antivirus:rapida': 60, 'antivirus:completa': 240, 'antivirus:atualizar': 15 };
+const ROUTINE_TIMEOUT_MINUTES = { sfc: 60, dism: 60, winsxs: 60, winget: 30, wupdate: 30, driveraudit: 30, duplicates: 20, analise: 20, 'antivirus:rapida': 60, 'antivirus:completa': 240, 'antivirus:atualizar': 15, clamav: 30, 'clamav:rapida': 120, 'clamav:completa': 240 };
 const MAX_TIMEOUT_MS = 120 * 60 * 1000;
 const MAX_BATCH_TIMEOUT_MS = 4 * 60 * 60 * 1000;
 const HEARTBEAT_MS = 4000; // sinal de vida do lote quando o status não muda
@@ -38,7 +40,7 @@ const MAX_BATCH_ITEMS = 24;
 // consegue pedir UAC para rotina que não precisa (nem tirar de rotina que precisa).
 const ELEVATED_ROUTINES = new Set(['sfc', 'dism', 'winsxs', 'wupdate', 'trim', 'dns', 'profile', 'restore', 'restorereg', 'shield', 'antivirus']);
 // Só rodam sem elevação (o core devolve exit 6 + requiresNoAdmin se chamadas elevadas)
-const PROFILE_ROUTINES = new Set(['browserclean', 'explorerclean', 'thumbclean', 'cloudclean', 'duplicates', 'recyclebin', 'battery']);
+const PROFILE_ROUTINES = new Set(['browserclean', 'explorerclean', 'thumbclean', 'cloudclean', 'duplicates', 'recyclebin', 'battery', 'analise', 'clamav']);
 
 function routineNeedsElevation(routineKey, modo) {
   if (routineKey === 'regclean') return modo === 'apply';
@@ -201,7 +203,7 @@ function cleanupPrepared(prep) {
   ps.removeElevatedItemsDir(prep.itemsDir);
 }
 
-const UNELEVATED_FILES = ['ExecutarRotina.ps1', 'RotinasLimpeza.ps1'];
+const UNELEVATED_FILES = ['ExecutarRotina.ps1', 'RotinasLimpeza.ps1', 'AnaliseAmeacas.ps1', 'VerificacaoClamAv.ps1'];
 const PROTECTED_FILES = ['ExecutarRotina.ps1', 'RotinasLimpeza.ps1', 'PastaStatusElevada.ps1'];
 
 /**

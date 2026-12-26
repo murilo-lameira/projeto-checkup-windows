@@ -4666,6 +4666,7 @@ input:checked + .slider:before {
 .av-exclusions li { overflow-wrap: anywhere; }
 
 .av-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+#clamNote, #clamResult { margin-top: 8px; }
 .av-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 14px; font-size: 12px; }
 .av-scan-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
 .av-btn[hidden] { display: none; }

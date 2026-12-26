@@ -7,6 +7,8 @@ let avElapsedTimer = null;
 let avPageLoading = null;
 // Última lista lida com elevação nesta sessão: tem precedência sobre a leitura sem Administrador
 let avElevatedReport = null;
+// Última resposta de checkupAPI sobre o ClamAV: { installed, elevated, dbUpdated }
+let clamState = null;
 // Exclusões lidas com elevação nesta sessão: null = ainda não lidas
 let avExclusions = null;
 
@@ -163,6 +165,8 @@ const AV_THREAT_STATUS = {
             safe(checkupAPI.getAntivirusDetails(force)),
             isAppElevated()
         ]).then(([sec, det, elevated]) => {
+            clamState = det && det.clamav ? det.clamav : null;
+            renderClamState();
             const p = describeProtection(sec);
             const data = sec && sec.ok && sec.data ? sec.data : {};
             const def = data.defender || null;
@@ -216,8 +220,72 @@ const AV_THREAT_STATUS = {
         return avPageLoading;
     }
 
-    function setAvResult(level, text) {
-        const el = document.getElementById('avResult');
+    // Achados da rotina 'analise'. Interrompida ou com falha, não sobra tabela de uma análise antiga.
+    function renderAvAnalysis(st, text) {
+        const list = st && st.findings ? [].concat(st.findings) : [];
+        const total = Math.max(Number(st && st.findingsTotal) || 0, list.length);
+        let note = text;
+        if (list.length) note += ' Um sinal suspeito não prova que há vírus: confira o que você não reconhece antes de apagar qualquer coisa.';
+        else if (st && st.outcome === 'done') note += ' Isso não garante que o PC está sem vírus; use também as verificações do antivírus.';
+        if (total > list.length) note += ` Mostrando ${list.length} de ${total}.`;
+        document.getElementById('avAnalysisNote').textContent = note;
+        document.getElementById('avAnalysisBody').replaceChildren(...list.map((f) => {
+            const tr = document.createElement('tr');
+            const high = f.level === 'alto';
+            const badge = document.createElement('span');
+            badge.className = `smart-badge ${high ? 'badge-critical' : 'badge-warning'}`;
+            badge.textContent = high ? 'Alto' : 'Médio';
+            tr.appendChild(document.createElement('td')).appendChild(badge);
+            [`${f.area}: ${f.title}`, f.reason, f.target].forEach((value, i) => {
+                const td = document.createElement('td');
+                td.textContent = value || '--';
+                if (i === 2) td.className = 'av-path';
+                tr.appendChild(td);
+            });
+            return tr;
+        }));
+        document.getElementById('avAnalysisWrap').hidden = list.length === 0;
+    }
+
+    // Painel do ClamAV: sem ele instalado, só aparece o botão de instalar
+    function renderClamState() {
+        const s = clamState;
+        const installed = !!(s && s.installed);
+        const elevated = !!(s && s.elevated);
+        ['btnClamInstall', 'btnClamQuick', 'btnClamFull', 'btnClamUpdate'].forEach((id) => {
+            const b = document.getElementById(id);
+            if (!b || (activeRoutineJob && activeRoutineJob.button === b)) return;
+            b.hidden = (id === 'btnClamInstall') === installed;
+            b.disabled = elevated;
+            b.title = elevated ? 'Abra o CheckUP sem administrador para usar o ClamAV.' : '';
+        });
+        let note = 'Não foi possível conferir se o ClamAV está instalado.';
+        if (s && !installed) note = 'O ClamAV não está instalado neste PC.';
+        else if (elevated) note = 'Abra o CheckUP sem administrador para usar o ClamAV.';
+        else if (installed) note = s.dbUpdated ? `Lista de vírus atualizada em ${avFormatDate(s.dbUpdated, 'data não informada')}. Depois de um dia, ela é renovada antes da verificação.` : 'A lista de vírus ainda não foi baixada. Ela é baixada na primeira verificação.';
+        document.getElementById('clamNote').textContent = note;
+    }
+
+    function renderClamFindings(st) {
+        const list = st && st.clamFindings ? [].concat(st.clamFindings) : [];
+        const total = Math.max(Number(st && st.clamFindingsTotal) || 0, list.length);
+        document.getElementById('clamBody').replaceChildren(...list.map((f) => {
+            const tr = document.createElement('tr');
+            [f.name, f.path].forEach((value, i) => {
+                const td = document.createElement('td');
+                td.textContent = value || '--';
+                if (i === 1) td.className = 'av-path';
+                tr.appendChild(td);
+            });
+            return tr;
+        }));
+        document.getElementById('clamWrap').hidden = list.length === 0;
+        if (!list.length) return '';
+        return ` Pode haver engano: confira o arquivo antes de apagar.${total > list.length ? ` Mostrando ${list.length} de ${total}.` : ''}`;
+    }
+
+    function setAvResult(level, text, id = 'avResult') {
+        const el = document.getElementById(id);
         if (!el) return;
         el.hidden = false;
         el.dataset.level = level;
@@ -225,10 +293,10 @@ const AV_THREAT_STATUS = {
     }
 
     // Executa um modo da rotina 'antivirus'. O Defender não dá percentual: mostra o tempo decorrido.
-    async function runAntivirusAction(btn, modo, name, riskKey) {
+    async function runAntivirusAction(btn, modo, name, riskKey, routineKey = 'antivirus') {
         if (activeRoutineJob && activeRoutineJob.button === btn) {
-            const canStop = modo === 'rapida' || modo === 'completa';
-            if (!canStop) { showToast('info', name, 'Esta etapa termina sozinha em instantes.'); return; }
+            const canStop = routineKey === 'analise' || (routineKey === 'clamav' && modo === 'atualizar') || modo === 'rapida' || modo === 'completa';
+            if (!canStop) { showToast('info', name, 'Esta etapa termina sozinha.'); return; }
             const stop = await showDialog({ title: 'Cancelar verificação', icon: '⏹️', message: 'Parar a verificação agora? A parte que falta do PC não será verificada.', confirmText: 'Parar verificação', cancelText: 'Continuar', initialFocus: 'cancel', returnFocus: btn });
             if (stop) requestActiveCancel();
             return;
@@ -237,18 +305,23 @@ const AV_THREAT_STATUS = {
         if (riskKey && !(await confirmRoutineRisk(riskKey, btn))) return;
         if (isRoutineBusy()) return;
 
+        const analysis = routineKey === 'analise';
+        const clam = routineKey === 'clamav';
+        const setResult = clam ? (level, text) => setAvResult(level, text, 'clamResult') : setAvResult;
+        const show = analysis ? (_, text) => { document.getElementById('avAnalysisNote').textContent = text; } : setResult;
+        if (clam) renderClamFindings(null);
         const startedAt = Date.now();
         const tick = () => {
             const s = Math.floor((Date.now() - startedAt) / 1000);
             const two = (n) => String(n).padStart(2, '0');
             const h = Math.floor(s / 3600);
-            setAvResult('', `${name} em andamento há ${h ? `${h}:` : ''}${two(Math.floor(s / 60) % 60)}:${two(s % 60)}. Se o Windows pedir permissão de Administrador, aceite.`);
+            show('', `${name} em andamento há ${h ? `${h}:` : ''}${two(Math.floor(s / 60) % 60)}:${two(s % 60)}.${analysis || (clam && modo !== 'instalar') ? '' : ' Se o Windows pedir permissão de Administrador, aceite.'}`);
         };
         tick();
         avElapsedTimer = setInterval(tick, 1000);
         let st = null;
         try {
-            st = await executeIndividualRoutine('antivirus', { name, button: btn, modo });
+            st = await executeIndividualRoutine(routineKey, { name, button: btn, modo });
         } finally {
             clearInterval(avElapsedTimer);
             avElapsedTimer = null;
@@ -256,7 +329,17 @@ const AV_THREAT_STATUS = {
         const outcome = st ? st.outcome : 'launch-fail';
         const level = outcome === 'done' ? 'good' : (outcome === 'error' || outcome === 'launch-fail' || outcome === 'stalled' ? 'bad' : 'warn');
         const fallback = outcome === 'uac-cancel' ? 'A permissão de Administrador foi recusada. Nada foi feito.' : `${name}: não foi possível concluir.`;
-        setAvResult(level, (st && outcome !== 'uac-cancel' && st.msg) || fallback);
+        const text = (st && outcome !== 'uac-cancel' && st.msg) || fallback;
+        if (analysis) {
+            renderAvAnalysis(st, text);
+            return;
+        }
+        if (clam) {
+            setResult(level, text + renderClamFindings(st));
+            loadAntivirusPage(true);
+            return;
+        }
+        setResult(level, text);
         if (st && Array.isArray(st.threats)) avElevatedReport = { threats: st.threats, threatTotal: st.threatTotal, activeCount: st.activeCount };
         if (st && typeof st.exclusionsOk === 'boolean') {
             const list = st.exclusions ? [].concat(st.exclusions) : [];
@@ -276,6 +359,17 @@ CK_BOOT.push(function antivirusBoot() {
     ].forEach(([id, modo, name, riskKey]) => {
         const btn = document.getElementById(id);
         if (btn) btn.addEventListener('click', () => runAntivirusAction(btn, modo, name, riskKey));
+    });
+    const analyze = document.getElementById('btnAvAnalyze');
+    if (analyze) analyze.addEventListener('click', () => runAntivirusAction(analyze, '', 'Análise do CheckUP', null, 'analise'));
+    [
+        ['btnClamInstall', 'instalar', 'Instalação do ClamAV', 'clamInstall'],
+        ['btnClamQuick', 'rapida', 'Verificação rápida do ClamAV'],
+        ['btnClamFull', 'completa', 'Verificação completa do ClamAV', 'clamFull'],
+        ['btnClamUpdate', 'atualizar', 'Atualização da lista de vírus']
+    ].forEach(([id, modo, name, riskKey]) => {
+        const btn = document.getElementById(id);
+        if (btn) btn.addEventListener('click', () => runAntivirusAction(btn, modo, name, riskKey, 'clamav'));
     });
     document.getElementById('btnAvRefresh')?.addEventListener('click', () => loadAntivirusPage(true));
 });

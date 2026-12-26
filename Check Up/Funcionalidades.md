@@ -92,6 +92,8 @@ Cada rotina tem um botão próprio e um selo de risco (Seguro, Atenção ou Irre
 - **Ameaças:** lista com gravidade, situação, data e local. `#btnAvThreats` confere como Administrador; `#btnAvRemove` só aparece com ameaça ativa e pede confirmação.
 - **Pontos de atenção:** avisa sobre ameaças marcadas como "Permitir" (o topo muda para "Proteção com ressalvas"), vezes em que o tempo real foi desligado nos últimos 180 dias e falta de verificação completa. Só avisa, não muda nada.
 - **Exclusões do Defender:** o que ele não verifica. Aparecem depois de Conferir como Administrador.
+- **Análise do CheckUP (`#btnAvAnalyze`):** segunda opinião própria, sem UAC e sem usar o antivírus. Aponta programas disfarçados, nomes falsos do Windows, comandos suspeitos que abrem sozinhos, programas sem assinatura em pastas comuns e desvios de rede. Só lê; sinal suspeito não é prova de vírus.
+- **Segundo antivírus, ClamAV:** opcional e separado do Defender. Instalar (`#btnClamInstall`), verificação rápida (`#btnClamQuick`: Downloads, Área de Trabalho, Documentos, AppData Roaming, Temp e Inicializar), completa (`#btnClamFull`: discos internos) e atualizar lista (`#btnClamUpdate`). Usa cerca de 1,5 GB de memória só durante a verificação. Avisa e não apaga; o OneDrive fica de fora.
 - **Outro antivírus ativo:** a aba mostra qual é e desativa os botões do Defender.
 
 ---

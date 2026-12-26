@@ -53,6 +53,8 @@ Backups têm manifesto v3 com SHA-256. Só entram itens da whitelist, com cabeç
 | `profile` | Sim | Atenção | Perfis de serviços (Gamer, Equilibrado, Economia). Altera serviços e o plano de energia. |
 | `shield` | Sim | Seguro | Reativa a proteção em tempo real e de nuvem do Defender. |
 | `antivirus` | Sim (todos os modos) | `remover` e `offline` pedem confirmação | Aba Antivírus, via Microsoft Defender. Em desenvolvimento para a 1.5.0. |
+| `analise` | Não (exit 6 se elevada) | Só leitura | Procura sinais suspeitos (`core/AnaliseAmeacas.ps1`). Limite de 30.000 arquivos ou 120 s na busca em arquivos. |
+| `clamav` | Não (exit 6 se elevada); o instalador pede o próprio UAC | Só leitura | ClamAV (`core/VerificacaoClamAv.ps1`): `instalar`, `atualizar`, `rapida`, `completa`. Arquivos acima de 400 MB não são lidos por inteiro. |
 
 **Modos de `antivirus`:**
 

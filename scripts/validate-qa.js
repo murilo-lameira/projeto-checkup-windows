@@ -85,6 +85,8 @@ function validatePowerShellAst() {
     'checkup.ps1',
     'ExecutarRotina.ps1',
     'RotinasLimpeza.ps1',
+    'AnaliseAmeacas.ps1',
+    'VerificacaoClamAv.ps1',
     'Instalar_Rotina.ps1'
   ];
 
