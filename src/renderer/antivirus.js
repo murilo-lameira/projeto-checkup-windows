@@ -69,8 +69,18 @@ const AV_THREAT_STATUS = {
         const active = report ? Number(report.activeCount) || 0 : 0;
         const total = report ? Math.max(Number(report.threatTotal) || 0, list.length) : 0;
 
-        if (active > 0) note.textContent = `${active} ameaça(s) ainda ativa(s) neste PC.`;
-        else if (total > list.length) note.textContent = `Nenhuma ameaça ativa. Mostrando as ${list.length} detecções mais recentes de ${total}.`;
+        // "Permitida" e falhas não são "tratada", mesmo quando o Defender não as conta como ativas
+        const allowed = list.filter((t) => !t.active && t.status === 5).length;
+        const untreated = list.filter((t) => !t.active && t.status !== 5 && (AV_THREAT_STATUS[t.status] || ['', 'warn'])[1] !== 'good').length;
+        const pending = [
+            allowed ? `${allowed} detecção(ões) com ameaça permitida, que o Defender deixa passar` : '',
+            untreated ? `${untreated} detecção(ões) sem confirmação de tratamento` : ''
+        ].filter(Boolean).join(' e ');
+        const recent = total > list.length ? ` Mostrando as ${list.length} detecções mais recentes de ${total}.` : '';
+
+        if (active > 0) note.textContent = `${active} ameaça(s) ainda ativa(s) neste PC.${recent}`;
+        else if (pending) note.textContent = `Nenhuma ameaça ativa, mas há ${pending}. Confira na Segurança do Windows.${recent}`;
+        else if (recent) note.textContent = `Nenhuma ameaça ativa.${recent}`;
         else if (list.length) note.textContent = 'Nenhuma ameaça ativa. Estas já foram tratadas ou ficaram no histórico.';
         else if (elevatedRead) note.textContent = 'O Microsoft Defender não tem nenhuma ameaça registrada.';
         else note.textContent = 'Nada apareceu na leitura comum, mas o Windows pode esconder ameaças de quem não é Administrador. Para ter certeza, clique em Conferir como Administrador.';
