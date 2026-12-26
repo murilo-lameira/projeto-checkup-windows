@@ -73,6 +73,8 @@ $script:SystemProcessNames = @("svchost.exe", "lsass.exe", "csrss.exe", "winlogo
 function Test-CheckupProgram {
     param([string]$Path, [string]$Area, [string]$Origin, [bool]$AutoStart)
     if (-not $Path) { return $false }
+    # O Windows às vezes devolve \\?\C:\... ou \??\C:\...: sem o prefixo, as pastas são reconhecidas
+    $Path = $Path -replace '^\\(\\|\?)\?\\(?=[A-Za-z]:\\)', ''
     # O Defender já conhece: não reabre o arquivo (leria de novo e geraria outro alerta)
     if ($script:KnownDetections.Contains($Path.ToLowerInvariant())) { return $false }
     $name = ($Path -split '\\')[-1].ToLowerInvariant()
