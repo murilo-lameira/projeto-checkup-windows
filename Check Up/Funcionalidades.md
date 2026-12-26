@@ -90,6 +90,8 @@ Cada rotina tem um botão próprio e um selo de risco (Seguro, Atenção ou Irre
 - **Verificação offline (`#btnAvOffline`):** reinicia o PC na hora e verifica fora do Windows (cerca de 15 min). Pede confirmação e é recusada com BitLocker ativo, ambiente de recuperação (WinRE) desligado, processador ARM ou Defender passivo.
 - **Atualizar definições (`#btnAvUpdate`):** baixa a lista de vírus mais recente.
 - **Ameaças:** lista com gravidade, situação, data e local. `#btnAvThreats` confere como Administrador; `#btnAvRemove` só aparece com ameaça ativa e pede confirmação.
+- **Pontos de atenção:** avisa sobre ameaças marcadas como "Permitir" (o topo muda para "Proteção com ressalvas"), vezes em que o tempo real foi desligado nos últimos 180 dias e falta de verificação completa. Só avisa, não muda nada.
+- **Exclusões do Defender:** o que ele não verifica. Aparecem depois de Conferir como Administrador.
 - **Outro antivírus ativo:** a aba mostra qual é e desativa os botões do Defender.
 
 ---

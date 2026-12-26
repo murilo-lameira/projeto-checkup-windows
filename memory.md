@@ -32,6 +32,7 @@ O **CheckUP Windows** é um utilitário desktop de diagnóstico, telemetria em t
 - **`dns -Modo flush`:** limpa só o cache DNS, sem admin. O reset de Winsock e TCP/IP exige admin.
 - **Antivírus (`antivirus`, em desenvolvimento para a 1.5.0):** comanda só o Microsoft Defender (módulo `Defender` por caminho absoluto e `MpCmdRun.exe`). Modos `rapida`, `completa`, `offline`, `atualizar`, `remover` e `ameacas`, todos com UAC.
   - A aba só diz "sem ameaças" quando o Defender confirma. Nunca desliga a proteção nem cria exceções.
+  - **Pontos de atenção** (sem UAC, `snapshot.js`): ameaças com ação 6 (`Permitir`), desligamentos do tempo real (eventos 5001/5000, até 180 dias) e falta de verificação completa. Exclusões só no modo `ameacas`. Leitura que falha aparece como "não foi possível ler", nunca como zero.
   - Cancelar: a própria rotina lê a sentinela e chama `MpCmdRun -Scan -Cancel`; o pai do lote não a mata.
   - `offline` reinicia o PC na hora: exige confirmação, roda sozinha (nunca em lote com outras) e é recusada, também quando a checagem falha, com Defender passivo, ARM, WinRE desligado ou BitLocker ativo.
 - **Registro (HKLM e HKCU):**

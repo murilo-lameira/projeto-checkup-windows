@@ -63,7 +63,7 @@ Backups têm manifesto v3 com SHA-256. Só entram itens da whitelist, com cabeç
 | `offline` | 5 min | `Start-MpWDOScan`: reinicia o PC na hora. Não entra em lote com outras rotinas. Recusada com BitLocker ativo, WinRE desligado, ARM ou Defender passivo. |
 | `atualizar` | 15 min | `Update-MpSignature`. |
 | `remover` | 5 min | `Remove-MpThreat`, e confere de novo o que ficou ativo. |
-| `ameacas` | 5 min | Só leitura: detecções registradas e ameaças ativas. |
+| `ameacas` | 5 min | Só leitura: detecções registradas, ameaças ativas e exclusões do Defender. |
 
 ---
 

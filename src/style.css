@@ -4657,6 +4657,14 @@ input:checked + .slider:before {
 .av-facts strong[data-level="warn"] { color: var(--amber-warning); }
 .av-facts strong[data-level="bad"] { color: var(--red-soft); }
 
+.av-risks { margin: 0 0 14px 0; padding: 12px 14px; border: 1px solid var(--amber-30); border-radius: 8px; background: var(--white-03); }
+.av-risks[hidden] { display: none; }
+.av-risks ul, .av-exclusions ul { margin: 8px 0 0 0; padding-left: 18px; font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
+.av-risks li + li { margin-top: 6px; }
+.av-exclusions { margin-top: 18px; }
+.av-exclusions .av-note { margin-top: 6px; }
+.av-exclusions li { overflow-wrap: anywhere; }
+
 .av-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
 .av-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 14px; font-size: 12px; }
 .av-scan-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }

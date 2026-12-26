@@ -7,6 +7,8 @@ let avElapsedTimer = null;
 let avPageLoading = null;
 // Última lista lida com elevação nesta sessão: tem precedência sobre a leitura sem Administrador
 let avElevatedReport = null;
+// Exclusões lidas com elevação nesta sessão: null = ainda não lidas
+let avExclusions = null;
 
 const AV_SEVERITY = { 1: 'Baixa', 2: 'Moderada', 4: 'Alta', 5: 'Grave' };
 // ThreatStatusID de MSFT_MpThreatDetection -> [texto, nível]
@@ -110,6 +112,48 @@ const AV_THREAT_STATUS = {
         if (btnRemove) btnRemove.hidden = active === 0;
     }
 
+    // Riscos que o Defender não destaca. Leitura que falhou (null) vira aviso, nunca "tudo certo".
+    function describeAvRisks(d) {
+        if (!d) return [];
+        const day = (iso) => avFormatDate(iso, '').split(',')[0];
+        const items = [];
+        // O PowerShell pode serializar uma lista de um item como objeto
+        const allowed = d.allowed == null ? null : [].concat(d.allowed);
+        if (!allowed) items.push('Não foi possível ler as ameaças permitidas.');
+        else if (allowed.length) {
+            const names = allowed.slice(0, 5).map((t) => t.name || `Ameaça ${t.id}`).join(', ');
+            const more = allowed.length > 5 ? ` e mais ${allowed.length - 5}` : '';
+            items.push(`Ameaças permitidas (${allowed.length}): ${names}${more}. O Defender deixa passar novos arquivos delas. Para desfazer, abra Segurança do Windows > Proteção contra vírus e ameaças > Ameaças permitidas.`);
+        }
+        const off = d.rtpOff;
+        if (!off) items.push('Não foi possível ler se a proteção já foi desligada.');
+        else if (Number(off.count) > 0) items.push(`A proteção em tempo real foi desligada ${off.count} ${Number(off.count) === 1 ? 'vez' : 'vezes'} desde ${day(off.since)}. A última foi em ${avFormatDate(off.last, 'data não informada')}.`);
+        if (!d.fullScanEnd) items.push('Nenhuma verificação completa registrada neste PC.');
+        return items;
+    }
+
+    function renderAvList(ul, items) {
+        ul.replaceChildren(...items.map((text) => {
+            const li = document.createElement('li');
+            li.textContent = text;
+            return li;
+        }));
+    }
+
+    function renderAvExclusions() {
+        const note = document.getElementById('avExclusionsNote');
+        const ul = document.getElementById('avExclusionsList');
+        if (!note || !ul) return;
+        const list = avExclusions && avExclusions.ok ? avExclusions.list : [];
+        if (!avExclusions) note.textContent = 'São pastas e arquivos que o Defender não verifica. O Windows só mostra a lista em Conferir como Administrador.';
+        else if (!avExclusions.ok) note.textContent = 'Não foi possível ler as exclusões, mesmo como Administrador.';
+        else if (!list.length) note.textContent = 'Nenhuma exclusão configurada.';
+        else note.textContent = `O Defender não verifica ${avExclusions.total} item(ns)${avExclusions.total > list.length ? `. Mostrando ${list.length}` : ''}. Se não reconhecer algum, remova em Segurança do Windows > Proteção contra vírus e ameaças > Exclusões.`;
+        const kind = { path: 'Pasta ou arquivo', extension: 'Extensão', process: 'Processo', ipaddress: 'Endereço IP' };
+        renderAvList(ul, list.map((e) => `${kind[e.type] || 'Item'}: ${e.value}`));
+        ul.hidden = list.length === 0;
+    }
+
     function loadAntivirusPage(fresh) {
         if (avPageLoading) return avPageLoading;
         const force = fresh === true;
@@ -128,7 +172,9 @@ const AV_THREAT_STATUS = {
             const active = report ? Number(report.activeCount) || 0 : 0;
             const hero = active > 0
                 ? { level: 'bad', title: 'Ameaça ativa no PC', sub: 'Veja a lista abaixo e clique em Remover ameaças ativas.' }
-                : p;
+                : (p.level === 'good' && p.defenderUsable !== false && d && d.allowed && [].concat(d.allowed).length
+                    ? { level: 'warn', title: 'Proteção com ressalvas', sub: 'O antivírus está ligado, mas há ameaças permitidas no Microsoft Defender. Veja os pontos de atenção.' }
+                    : p);
             const heroEl = document.getElementById('avHero');
             if (heroEl) heroEl.dataset.level = hero.level;
             document.getElementById('avHeroIcon').textContent = { good: 'verified_user', warn: 'warning', bad: 'error', unknown: 'shield' }[hero.level];
@@ -145,10 +191,14 @@ const AV_THREAT_STATUS = {
             else avSetFact('avFactCloud', 'Indisponível');
             avSetFact('avFactSignatures', d && d.signatureVersion ? `${avFormatDate(d.signatureUpdated, 'Data não informada')} (${d.signatureVersion})` : 'Indisponível', def && Number(def.signatureAgeDays) > 7 ? 'warn' : '');
             avSetFact('avFactQuick', d ? avFormatDate(d.quickScanEnd, 'Nunca') : 'Indisponível');
-            avSetFact('avFactFull', d ? avFormatDate(d.fullScanEnd, 'Nunca') : 'Indisponível');
+            avSetFact('avFactFull', d ? avFormatDate(d.fullScanEnd, 'Nunca') : 'Indisponível', d && !d.fullScanEnd && p.defenderUsable !== false ? 'warn' : '');
 
             // Outro antivírus no comando: as ações do Defender não funcionam
             const blocked = p.defenderUsable === false;
+            const risks = blocked ? [] : describeAvRisks(d);
+            renderAvList(document.getElementById('avRisksList'), risks);
+            document.getElementById('avRisks').hidden = risks.length === 0;
+            renderAvExclusions();
             ['btnAvQuick', 'btnAvFull', 'btnAvOffline', 'btnAvUpdate', 'btnAvThreats', 'btnAvRemove'].forEach((id) => {
                 const b = document.getElementById(id);
                 if (!b || (activeRoutineJob && activeRoutineJob.button === b)) return;
@@ -208,6 +258,10 @@ const AV_THREAT_STATUS = {
         const fallback = outcome === 'uac-cancel' ? 'A permissão de Administrador foi recusada. Nada foi feito.' : `${name}: não foi possível concluir.`;
         setAvResult(level, (st && outcome !== 'uac-cancel' && st.msg) || fallback);
         if (st && Array.isArray(st.threats)) avElevatedReport = { threats: st.threats, threatTotal: st.threatTotal, activeCount: st.activeCount };
+        if (st && typeof st.exclusionsOk === 'boolean') {
+            const list = st.exclusions ? [].concat(st.exclusions) : [];
+            avExclusions = { ok: st.exclusionsOk, list, total: Number(st.exclusionsTotal) || list.length };
+        }
         loadAntivirusPage(true);
     }
 

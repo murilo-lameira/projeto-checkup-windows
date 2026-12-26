@@ -62,7 +62,40 @@ try {
     $active = @($cat.Values | Where-Object { $_.IsActive }).Count
     $threatsOk = $true
 } catch {}
-$d = [ordered]@{ quickScanEnd = (& $iso $m.QuickScanEndTime); fullScanEnd = (& $iso $m.FullScanEndTime); signatureVersion = [string]$m.AntivirusSignatureVersion; signatureUpdated = (& $iso $m.AntivirusSignatureLastUpdated); threatsOk = $threatsOk; threats = $threats; activeCount = $active }`
+# Pontos de atenção: cada leitura que falhar fica $null ("não deu para ler"), nunca zero
+$allowed = $null
+try {
+    $pref = Get-MpPreference -ErrorAction Stop
+    $ids = @($pref.ThreatIDDefaultAction_Ids | Where-Object { $null -ne $_ })
+    $acts = @($pref.ThreatIDDefaultAction_Actions | Where-Object { $null -ne $_ })
+    if ($ids.Count -ne $acts.Count) { throw 'lista de ações incompleta' }
+    $found = @()
+    for ($i = 0; $i -lt $ids.Count; $i++) {
+        if ([int]$acts[$i] -ne 6) { continue }  # 6 = Permitir
+        $id = [string]$ids[$i]
+        $name = if ($cat -and $cat[$id]) { [string]$cat[$id].ThreatName } else { '' }
+        if (-not $name) { try { $name = [string](Get-MpThreatCatalog -ThreatID $ids[$i] -ErrorAction Stop | Select-Object -First 1).ThreatName } catch {} }
+        $found += [ordered]@{ id = $id; name = $name }
+    }
+    $allowed = $found
+} catch {}
+# Eventos do Defender: 5001 = tempo real desligado, 5000 = ligado
+$rtpOff = $null
+try {
+    $log = 'Microsoft-Windows-Windows Defender/Operational'
+    $since = (Get-Date).AddDays(-180)
+    $first = Get-WinEvent -LogName $log -Oldest -MaxEvents 1 -ErrorAction Stop
+    if ($first.TimeCreated -gt $since) { $since = $first.TimeCreated }
+    $ev = @()
+    try { $ev = @(Get-WinEvent -FilterHashtable @{ LogName = $log; Id = 5000, 5001; StartTime = $since } -ErrorAction Stop | Sort-Object TimeCreated) }
+    catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw } }
+    $count = 0; $last = $null; $isOff = $false
+    foreach ($e in $ev) {
+        if ($e.Id -eq 5001) { if (-not $isOff) { $count++ }; $isOff = $true; $last = $e.TimeCreated } else { $isOff = $false }
+    }
+    $rtpOff = [ordered]@{ count = $count; last = (& $iso $last); since = (& $iso $since) }
+} catch {}
+$d = [ordered]@{ allowed = $allowed; rtpOff = $rtpOff; quickScanEnd = (& $iso $m.QuickScanEndTime); fullScanEnd = (& $iso $m.FullScanEndTime); signatureVersion = [string]$m.AntivirusSignatureVersion; signatureUpdated = (& $iso $m.AntivirusSignatureLastUpdated); threatsOk = $threatsOk; threats = $threats; activeCount = $active }`
   },
   disk: {
     ttl: 2 * 60 * 1000,

@@ -70,6 +70,7 @@ Além do **Master Card "Checkup & Manutenção Geral"**, a aba oferece 16 rotina
 
 ### 5. 🛡️ Antivírus (em desenvolvimento para a 1.5.0)
 * **Comanda o Microsoft Defender:** estado da proteção, verificação rápida e completa (com cancelar), atualização das definições, lista e remoção de ameaças com confirmação.
+* **Pontos de atenção:** ameaças permitidas, proteção desligada nos últimos meses, falta de verificação completa e exclusões do Defender.
 * **Verificação offline:** reinicia o PC na hora. É recusada com BitLocker ativo ou ambiente de recuperação desligado.
 
 ### 6. 📑 Relatórios HTML/PDF

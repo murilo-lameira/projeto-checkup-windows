@@ -682,6 +682,23 @@ function Get-CheckupThreatReport {
     }
 }
 
+# Exclusões do Defender (só leitura). O Windows devolve um texto "N/A: ..." no lugar da lista quando
+# ela está escondida: nesse caso falha, para nunca parecer que não há exclusões.
+function Get-CheckupExclusions {
+    param([int]$Max = 100)
+    $pref = Get-MpPreference -ErrorAction Stop
+    $all = @(foreach ($k in @("Path", "Extension", "Process", "IpAddress")) {
+        foreach ($v in @($pref."Exclusion$k")) {
+            $text = [string]$v
+            if (-not $text) { continue }
+            if ($text -match '^N/A\b') { throw "O Windows não mostrou as exclusões." }
+            if ($text.Length -gt 300) { $text = $text.Substring(0, 300) }
+            [ordered]@{ type = $k.ToLowerInvariant(); value = $text }
+        }
+    })
+    return @{ exclusions = @($all | Select-Object -First $Max); exclusionsTotal = $all.Count; exclusionsOk = $true }
+}
+
 # Pede a verificação ao Defender e espera o fim. Cancelar: mesma sentinela do lote (só a
 # existência importa), repassada ao Defender com "MpCmdRun -Scan -Cancel".
 # Devolve @{ code; cancelled; confirmed }.
@@ -799,6 +816,14 @@ function Invoke-CheckupAntivirus {
     if ($Acao -eq "ameacas") {
         $rep = Get-CheckupThreatReport
         $msg = if ($rep.threatTotal -eq 0) { "O Microsoft Defender não tem nenhuma ameaça registrada." } else { "$($rep.threatTotal) detecção(ões) no registro do Defender; $($rep.activeCount) ameaça(s) ainda ativa(s)." }
+        try {
+            $exc = Get-CheckupExclusions
+            $msg += if ($exc.exclusionsTotal -eq 0) { " Nenhuma exclusão configurada." } else { " $($exc.exclusionsTotal) exclusão(ões) configurada(s)." }
+        } catch {
+            $exc = @{ exclusions = @(); exclusionsTotal = 0; exclusionsOk = $false }
+            $msg += " Não foi possível ler as exclusões."
+        }
+        foreach ($k in $exc.Keys) { $rep[$k] = $exc[$k] }
         Write-RoutineLog "done" $msg 100 -extra $rep
         return 0
     }

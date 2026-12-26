@@ -9,7 +9,7 @@ $corePath = Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) "core") "Exe
 $tokens = $null; $parseErrors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($corePath, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { Write-Host "Erro de sintaxe no core: $($parseErrors[0])"; exit 1 }
-$wanted = @("Get-CheckupThreatReport", "Invoke-CheckupDefenderScan", "Get-CheckupOfflineScanBlock", "Invoke-CheckupAntivirus")
+$wanted = @("Get-CheckupThreatReport", "Get-CheckupExclusions", "Invoke-CheckupDefenderScan", "Get-CheckupOfflineScanBlock", "Invoke-CheckupAntivirus")
 foreach ($fn in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
     if ($wanted -contains $fn.Name) { . ([scriptblock]::Create($fn.Extent.Text)) }
 }
@@ -32,6 +32,15 @@ function Get-MpComputerStatus {
 }
 function Get-MpThreat { [CmdletBinding()] param() if ($script:W.listThrows) { throw "acesso negado" }; $script:W.threats }
 function Get-MpThreatDetection { [CmdletBinding()] param() $script:W.detections }
+function Get-MpPreference { [CmdletBinding()] param() if ($script:W.prefThrows) { throw "acesso negado" }; $script:W.pref }
+function Get-MpThreatCatalog { [CmdletBinding()] param($ThreatID) [PSCustomObject]@{ ThreatName = "Catalogo:T$ThreatID" } }
+function Get-WinEvent {
+    [CmdletBinding()] param($LogName, $FilterHashtable, [switch]$Oldest, $MaxEvents)
+    if ($script:W.logThrows) { throw "log indisponível" }
+    if ($Oldest) { return [PSCustomObject]@{ Id = 1; TimeCreated = $script:W.logStart } }
+    if (-not $script:W.events.Count) { Write-Error -Message "sem eventos" -ErrorId "NoMatchingEventsFound" -ErrorAction Stop }
+    $script:W.events
+}
 function Update-MpSignature { [CmdletBinding()] param() $script:W.sig = $script:W.newSig; "saída que não pode vazar" }
 function Remove-MpThreat { [CmdletBinding()] param() if ($script:W.removeWorks) { foreach ($t in $script:W.threats) { $t.IsActive = $false } } }
 function Start-MpWDOScan { [CmdletBinding()] param() $script:W.rebooted = $true }
@@ -43,7 +52,9 @@ function New-Threat([long]$Id, [bool]$Active) { [PSCustomObject]@{ ThreatID = $I
 function New-Detection([long]$Id, [int]$Status, [datetime]$When) { [PSCustomObject]@{ ThreatID = $Id; ThreatStatusID = $Status; InitialDetectionTime = $When; LastThreatStatusChangeTime = $When; Resources = @("file:_C:\t$Id.exe") } }
 function Reset-World {
     $script:W = @{ statusThrows = $false; enabled = $true; mode = "Normal"; sig = "1.0"; newSig = "1.1"; threats = @(); detections = @(); listThrows = $false
-        removeWorks = $true; rebooted = $false; arch = "AMD64 "; winre = "x: \\?\GLOBALROOT\device\harddisk0\partition4\Recovery\WindowsRE"; bitlocker = 0 }
+        removeWorks = $true; rebooted = $false; arch = "AMD64 "; winre = "x: \\?\GLOBALROOT\device\harddisk0\partition4\Recovery\WindowsRE"; bitlocker = 0
+        prefThrows = $false; logThrows = $false; events = @(); logStart = (Get-Date).AddDays(-30)
+        pref = [PSCustomObject]@{ ThreatIDDefaultAction_Ids = $null; ThreatIDDefaultAction_Actions = $null; ExclusionPath = $null; ExclusionExtension = $null; ExclusionProcess = $null; ExclusionIpAddress = $null } }
     $script:Last = $null
 }
 function Set-Scan([int]$Code, [bool]$Cancelled = $false, [bool]$Confirmed = $true, [scriptblock]$During = {}) {
@@ -145,6 +156,41 @@ try {
     $env:TEMP = $oldTemp; $env:TMP = $oldTmp
     [IO.Directory]::Delete($tmp, $true)
 }
+
+Write-Host "`n[5] Exclusões (só como Administrador)"
+Reset-World; $script:W.pref.ExclusionPath = @("C:\Exemplo"); $script:W.pref.ExclusionExtension = @("tmp")
+$c = Invoke-CheckupAntivirus -Acao "ameacas"
+Check ($c -eq 0 -and $script:Last.extra.exclusionsOk -and $script:Last.extra.exclusionsTotal -eq 2 -and $script:Last.extra.exclusions[0].value -eq "C:\Exemplo") "lista as exclusões com o tipo"
+Reset-World
+$c = Invoke-CheckupAntivirus -Acao "ameacas"
+Check ($script:Last.extra.exclusionsOk -and $script:Last.extra.exclusionsTotal -eq 0 -and $script:Last.msg -match "Nenhuma exclusão") "sem exclusões diz que não há"
+Reset-World; $script:W.pref.ExclusionPath = @("N/A: Must be an administrator to view exclusions")
+$c = Invoke-CheckupAntivirus -Acao "ameacas"
+Check ($c -eq 0 -and -not $script:Last.extra.exclusionsOk -and $script:Last.msg -match "Não foi possível ler as exclusões") "lista escondida nunca vira 'não há exclusões'"
+Reset-World; $script:W.prefThrows = $true
+$c = Invoke-CheckupAntivirus -Acao "ameacas"
+Check ($c -eq 0 -and -not $script:Last.extra.exclusionsOk) "falha nas exclusões não esconde as ameaças"
+
+Write-Host "`n[6] Pontos de atenção (leitura sem Administrador, src/main/snapshot.js)"
+$snapPath = Join-Path (Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) "src") "main") "snapshot.js"
+$snapText = [IO.File]::ReadAllText($snapPath)
+$m = [regex]::Match($snapText, '(?s)\n  antivirus: \{.*?script: `(.*?)`')
+$snapScript = [scriptblock]::Create($m.Groups[1].Value.Replace('\\', '\') + "`nreturn `$d")
+function Read-Snap { $ErrorActionPreference = "Stop"; $r = & $snapScript; $script:Last = [PSCustomObject]@{ status = "snap"; msg = ($r | ConvertTo-Json -Depth 6 -Compress) }; return $r }
+Reset-World
+$r = Read-Snap
+Check ($m.Success -and $null -ne $r.allowed -and @($r.allowed).Count -eq 0 -and $r.rtpOff.count -eq 0) "sem riscos: lista vazia e zero desligamentos"
+Reset-World; $script:W.threats = @(New-Threat 11 $false)
+$script:W.pref.ThreatIDDefaultAction_Ids = @(11, 12, 13); $script:W.pref.ThreatIDDefaultAction_Actions = [byte[]]@(6, 2, 6)
+$r = Read-Snap
+Check (@($r.allowed).Count -eq 2 -and $r.allowed[0].name -eq "Teste:Win32/T11" -and $r.allowed[1].name -eq "Catalogo:T13") "só a ação 6 é 'permitida', com nome"
+Reset-World; $now = Get-Date
+$script:W.events = @(@(5001, -9), @(5001, -8), @(5000, -7), @(5001, -2), @(5000, -1) | ForEach-Object { [PSCustomObject]@{ Id = $_[0]; TimeCreated = $now.AddDays($_[1]) } })
+$r = Read-Snap
+Check ($r.rtpOff.count -eq 2 -and ([datetime]$r.rtpOff.last).ToUniversalTime().Date -eq $now.AddDays(-2).ToUniversalTime().Date) "eventos repetidos contam um desligamento só"
+Reset-World; $script:W.prefThrows = $true; $script:W.logThrows = $true
+$r = Read-Snap
+Check ($null -eq $r.allowed -and $null -eq $r.rtpOff -and $r.threatsOk) "leitura que falha fica nula, sem derrubar o resto"
 
 Write-Host "`nResultado: $($script:Pass) PASS, $($script:Fail) FAIL"
 if ($script:Fail -gt 0) { exit 1 }
