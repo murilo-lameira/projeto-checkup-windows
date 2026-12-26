@@ -632,11 +632,24 @@ switch ($Rotina) {
         if ($Modo -eq "flush") {
             try {
                 Write-RoutineLog "running" "Limpando cache DNS..." 40
-                & (Get-CheckupSys32Tool "ipconfig.exe") /flushdns | Out-Null
-                if ($LASTEXITCODE -eq 0) {
+                # Em builds recentes do Windows 11, "ipconfig /flushdns" sem admin devolve 1
+                # ("A operação solicitada requer elevação"). Clear-DnsClientCache (módulo DnsClient,
+                # nativo) limpa o cache sem elevação; o ipconfig fica como alternativa.
+                $dnsFlushOk = $false; $dnsFlushErr = ""
+                if (Get-Command Clear-DnsClientCache -ErrorAction SilentlyContinue) {
+                    try { Clear-DnsClientCache -ErrorAction Stop; $dnsFlushOk = $true }
+                    catch { $dnsFlushErr = $_.Exception.Message }
+                }
+                if (-not $dnsFlushOk) {
+                    & (Get-CheckupSys32Tool "ipconfig.exe") /flushdns | Out-Null
+                    if ($LASTEXITCODE -eq 0) { $dnsFlushOk = $true }
+                    elseif ($dnsFlushErr) { $dnsFlushErr = "$dnsFlushErr; ipconfig /flushdns código $LASTEXITCODE" }
+                    else { $dnsFlushErr = "ipconfig /flushdns código $LASTEXITCODE" }
+                }
+                if ($dnsFlushOk) {
                     Write-RoutineLog "done" "Cache DNS limpo." 100
                 } else {
-                    Write-RoutineLog "error" "ipconfig /flushdns falhou (código $LASTEXITCODE)." 100 -exitCode 1
+                    Write-RoutineLog "error" "Não foi possível limpar o cache DNS ($dnsFlushErr)." 100 -exitCode 1
                     exit 1
                 }
             } catch {

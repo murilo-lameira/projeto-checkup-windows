@@ -571,6 +571,18 @@ if (!SANDBOX) {
   t(`hash correto -> exit 0 (obtido ${c3})`, () => assert.strictEqual(c3, 0));
   t('corpo usa a cópia protegida ($CheckupCoreDir)', () => assert.ok(fs.readFileSync(m3, 'utf8').endsWith(path.join('CheckUP', 'core'))));
   t('cópia idêntica ao core', () => assert.strictEqual(Buffer.compare(fs.readFileSync(copied), fs.readFileSync(path.join(ROOT, 'core', 'ExecutarRotina.ps1'))), 0));
+  fs.rmSync(fakeRoot, { recursive: true, force: true });
+  // Caminho real da ACL protegida (Initialize-CkDir/New-CkSec/Test-CkDir), com o SID do usuário
+  // no lugar de Administradores. Regressão: variáveis do PowerShell ignoram maiúsculas, e os SIDs
+  // $S/$A/$U eram sombreados por $s/$a/$u locais (exit 43 em toda rotina elevada da 1.4.0).
+  const userSid = spawnSync(ps.POWERSHELL_EXE, ['-NoProfile', '-NonInteractive', '-Command', '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value'], { encoding: 'utf8' }).stdout.trim();
+  const buildAcl = (marker) => build(v.hashes, marker, false).replace("$ckSidAdm='S-1-5-32-544'", `$ckSidAdm=${ps.psSingleQuote(userSid)}`);
+  const m4 = path.join(base, 'marker4.txt');
+  const c4 = runPs(buildAcl(m4));
+  t(`ACL protegida criada e conferida -> exit 0 (obtido ${c4})`, () => assert.ok(c4 === 0 && fs.existsSync(m4)));
+  const m5 = path.join(base, 'marker5.txt');
+  const c5 = runPs(buildAcl(m5));
+  t(`pasta protegida existente é aceita na 2ª execução -> exit 0 (obtido ${c5})`, () => assert.ok(c5 === 0 && fs.existsSync(m5)));
   fs.rmSync(base, { recursive: true, force: true });
 }
 
