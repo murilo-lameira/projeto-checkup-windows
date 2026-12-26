@@ -68,6 +68,12 @@ Este backlog rastreia as entregas do **Projeto CheckUP Windows**. A versão **1.
 
 ---
 
+## 🧭 Pós-1.4.0
+
+- [x] **Modal da Manutenção Geral:** resultado e motivo por etapa na hora, tempo por etapa, painel "Agora" com sinal de vida do processo e contador de etapas finalizadas (antes, etapas do trecho elevado ficavam "Pendente" quando ele falhava).
+
+---
+
 ## 🔴 Pendências residuais (abertas na 1.4.0)
 
 Itens que a revisão deixou em aberto e que não bloqueiam a release.

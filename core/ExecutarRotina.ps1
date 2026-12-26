@@ -458,6 +458,7 @@ function Invoke-CheckupBatch {
             continue
         }
         $lastPct = -1
+        $lastMsg = $null
         $killedByCancel = $false
         while (-not $proc.WaitForExit(500)) {
             if ($cancelFlag -and -not $cancelPending -and [IO.File]::Exists($cancelFlag)) {
@@ -470,9 +471,11 @@ function Invoke-CheckupBatch {
             $cs = if ($childStatus) { Read-CheckupChildStatus $childStatus } else { $null }
             $childPct = if ($cs -and $cs.percent) { [int]$cs.percent } else { 5 }
             $overall = [math]::Min(99, [int]((($i + ($childPct / 100.0)) / $total) * 100))
-            if ($overall -ne $lastPct -or $cancelPending) {
+            $msg = if ($cs -and $cs.msg) { [string]$cs.msg } else { "Executando $label..." }
+            # Regrava quando o percentual OU a mensagem da rotina muda (a UI mostra a atividade atual)
+            if ($overall -ne $lastPct -or $msg -ne $lastMsg -or $cancelPending) {
                 $lastPct = $overall
-                $msg = if ($cs -and $cs.msg) { [string]$cs.msg } else { "Executando $label..." }
+                $lastMsg = $msg
                 if ($cancelPending -and -not $killedByCancel) { $msg = "Cancelamento pedido: '$label' não pode parar no meio e termina antes do lote parar. $msg" }
                 Write-RoutineLog "running" "Lote: $($i + 1) de $($total) - $msg" ([math]::Max(1, $overall)) -processId $proc.Id -extra @{ batchIndex = $i; batchTotal = $total; current = $r; currentModo = $m; cancelPending = $cancelPending; results = @($results) }
             }

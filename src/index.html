@@ -1145,7 +1145,7 @@
             <!-- Progresso Geral -->
             <div class="maint-progress-wrap">
                 <div class="maint-progress-labels">
-                    <span id="maintStepCounter" class="maint-step-count">Etapa 1 de 6</span>
+                    <span id="maintStepCounter" class="maint-step-count" aria-live="polite">0 de 6 etapas finalizadas</span>
                     <span id="maintPercentText" class="maint-percent">0%</span>
                 </div>
                 <div class="maint-progress-bar-bg">
@@ -1153,97 +1153,106 @@
                 </div>
             </div>
 
-            <!-- Checklist das 6 Etapas -->
-            <div class="maint-stepper" id="maintStepper">
-                <!-- Etapa 1 -->
-                <div class="maint-step-item" id="maintStep1" data-step="1">
-                    <div class="maint-step-icon">
-                        <span class="step-num">1</span>
-                    </div>
+            <!-- Checklist das 6 Etapas: estado, tempo e resultado (com motivo) de cada uma -->
+            <ol class="maint-stepper" id="maintStepper" aria-label="Etapas da manutenção">
+                <li class="maint-step-item step-state-pending" id="maintStep1" data-step="1">
+                    <div class="maint-step-icon" aria-hidden="true"><span class="step-num">1</span></div>
                     <div class="maint-step-body">
                         <div class="maint-step-row">
                             <span class="maint-step-name">Otimização de Rede e DNS</span>
-                            <span class="maint-step-badge badge-pending">Pendente</span>
+                            <span class="maint-step-meta">
+                                <span class="maint-step-time"></span>
+                                <span class="maint-step-badge badge-pending">Na fila</span>
+                            </span>
                         </div>
                         <span class="maint-step-sub">Liberação do cache de resolução DNS</span>
+                        <span class="maint-step-detail" hidden></span>
                     </div>
-                </div>
-
-                <!-- Etapa 2 -->
-                <div class="maint-step-item" id="maintStep2" data-step="2">
-                    <div class="maint-step-icon">
-                        <span class="step-num">2</span>
-                    </div>
+                </li>
+                <li class="maint-step-item step-state-pending" id="maintStep2" data-step="2">
+                    <div class="maint-step-icon" aria-hidden="true"><span class="step-num">2</span></div>
                     <div class="maint-step-body">
                         <div class="maint-step-row">
                             <span class="maint-step-name">Limpeza de Arquivos Temporários</span>
-                            <span class="maint-step-badge badge-pending">Pendente</span>
+                            <span class="maint-step-meta">
+                                <span class="maint-step-time"></span>
+                                <span class="maint-step-badge badge-pending">Na fila</span>
+                            </span>
                         </div>
-                        <span class="maint-step-sub">Eliminação de caches residuais em %TEMP% e lixeiras</span>
+                        <span class="maint-step-sub">Arquivos temporários do perfil (%TEMP%) e do Windows (Windows\Temp)</span>
+                        <span class="maint-step-detail" hidden></span>
                     </div>
-                </div>
-
-                <!-- Etapa 3 -->
-                <div class="maint-step-item" id="maintStep3" data-step="3">
-                    <div class="maint-step-icon">
-                        <span class="step-num">3</span>
-                    </div>
+                </li>
+                <li class="maint-step-item step-state-pending" id="maintStep3" data-step="3">
+                    <div class="maint-step-icon" aria-hidden="true"><span class="step-num">3</span></div>
                     <div class="maint-step-body">
                         <div class="maint-step-row">
                             <span class="maint-step-name">Integridade de Arquivos (SFC)</span>
-                            <span class="maint-step-badge badge-pending">Pendente</span>
+                            <span class="maint-step-meta">
+                                <span class="maint-step-time"></span>
+                                <span class="maint-step-badge badge-pending">Na fila</span>
+                            </span>
                         </div>
                         <span class="maint-step-sub">Varredura e reparo de arquivos protegidos do Windows (sfc /scannow)</span>
+                        <span class="maint-step-detail" hidden></span>
                     </div>
-                </div>
-
-                <!-- Etapa 4 -->
-                <div class="maint-step-item" id="maintStep4" data-step="4">
-                    <div class="maint-step-icon">
-                        <span class="step-num">4</span>
-                    </div>
+                </li>
+                <li class="maint-step-item step-state-pending" id="maintStep4" data-step="4">
+                    <div class="maint-step-icon" aria-hidden="true"><span class="step-num">4</span></div>
                     <div class="maint-step-body">
                         <div class="maint-step-row">
                             <span class="maint-step-name">Restauração de Imagem (DISM)</span>
-                            <span class="maint-step-badge badge-pending">Pendente</span>
+                            <span class="maint-step-meta">
+                                <span class="maint-step-time"></span>
+                                <span class="maint-step-badge badge-pending">Na fila</span>
+                            </span>
                         </div>
                         <span class="maint-step-sub">Reparo de componentes da imagem do Windows (/RestoreHealth)</span>
+                        <span class="maint-step-detail" hidden></span>
                     </div>
-                </div>
-
-                <!-- Etapa 5 -->
-                <div class="maint-step-item" id="maintStep5" data-step="5">
-                    <div class="maint-step-icon">
-                        <span class="step-num">5</span>
-                    </div>
+                </li>
+                <li class="maint-step-item step-state-pending" id="maintStep5" data-step="5">
+                    <div class="maint-step-icon" aria-hidden="true"><span class="step-num">5</span></div>
                     <div class="maint-step-body">
                         <div class="maint-step-row">
                             <span class="maint-step-name">Otimização de Armazenamento (TRIM)</span>
-                            <span class="maint-step-badge badge-pending">Pendente</span>
+                            <span class="maint-step-meta">
+                                <span class="maint-step-time"></span>
+                                <span class="maint-step-badge badge-pending">Na fila</span>
+                            </span>
                         </div>
-                        <span class="maint-step-sub">Comando ReTrim para otimização de velocidade do SSD (C:)</span>
+                        <span class="maint-step-sub">ReTrim (SSD) ou desfragmentação (HDD) no volume do sistema</span>
+                        <span class="maint-step-detail" hidden></span>
                     </div>
-                </div>
-
-                <!-- Etapa 6 -->
-                <div class="maint-step-item" id="maintStep6" data-step="6">
-                    <div class="maint-step-icon">
-                        <span class="step-num">6</span>
-                    </div>
+                </li>
+                <li class="maint-step-item step-state-pending" id="maintStep6" data-step="6">
+                    <div class="maint-step-icon" aria-hidden="true"><span class="step-num">6</span></div>
                     <div class="maint-step-body">
                         <div class="maint-step-row">
                             <span class="maint-step-name">Atualizações de Programas (Winget)</span>
-                            <span class="maint-step-badge badge-pending">Pendente</span>
+                            <span class="maint-step-meta">
+                                <span class="maint-step-time"></span>
+                                <span class="maint-step-badge badge-pending">Na fila</span>
+                            </span>
                         </div>
-                        <span class="maint-step-sub">Verificação de versões recentes para softwares instalados</span>
+                        <span class="maint-step-sub">Instala em silêncio as atualizações disponíveis via Winget</span>
+                        <span class="maint-step-detail" hidden></span>
                     </div>
-                </div>
-            </div>
+                </li>
+            </ol>
 
-            <!-- Caixa de Dica Contextual -->
-            <div class="maint-tip-box" id="maintTipBox">
-                <span class="maint-tip-icon">💡</span>
-                <span id="maintTipText" class="maint-tip-text">Iniciando tarefas de manutenção do sistema. O computador continuará operacional.</span>
+            <!-- Painel "Agora": atividade atual e sinal de vida do processo -->
+            <div class="maint-live live-idle" id="maintLive">
+                <span class="maint-live-dot" id="maintLiveDot" aria-hidden="true"></span>
+                <div class="maint-live-body">
+                    <div class="maint-live-head">
+                        <span class="maint-live-label">AGORA</span>
+                        <span id="maintLiveMeta" class="maint-live-meta">Preparando</span>
+                    </div>
+                    <span id="maintTipText" class="maint-tip-text" aria-live="polite">Iniciando a manutenção. O computador continua utilizável.</span>
+                    <span id="maintLiveHint" class="maint-live-hint" hidden></span>
+                </div>
+                <button type="button" id="btnCancelMaintenance" class="btn-copper maint-cancel-btn" hidden>Cancelar manutenção</button>
             </div>
 
             <!-- Rodapé com Conclusão -->

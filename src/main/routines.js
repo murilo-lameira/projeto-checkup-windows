@@ -30,6 +30,7 @@ const ROUTINE_MODES = {
 const ROUTINE_TIMEOUT_MINUTES = { sfc: 60, dism: 60, winsxs: 60, winget: 30, wupdate: 30, driveraudit: 30, duplicates: 20 };
 const MAX_TIMEOUT_MS = 120 * 60 * 1000;
 const MAX_BATCH_TIMEOUT_MS = 4 * 60 * 60 * 1000;
+const HEARTBEAT_MS = 4000; // sinal de vida do lote quando o status não muda
 const MAX_BATCH_ITEMS = 24;
 
 // Mapa de elevação = lista "Com elevação" do memory.md (seção 7). Só ele decide: o renderer não
@@ -424,6 +425,10 @@ async function runBatchSegment(reqs, elevate, job, hooks = {}, { appElevated = f
   const itemStatus = {};
   let lastStatus = null;
   let lastRaw = '';
+  // Sinal de vida: o lote só regrava o status quando o percentual muda (SFC/Winget ficam minutos
+  // sem mudar). A cada HEARTBEAT_MS sem novidade, reenvia o último status com o PID conferido.
+  let lastChangeAt = Date.now();
+  let lastEmitAt = 0;
 
   const poll = () => {
     if (job && job.cancelRequested && !job.flagWritten) tryWriteCancelFlag(job);
@@ -439,7 +444,17 @@ async function runBatchSegment(reqs, elevate, job, hooks = {}, { appElevated = f
     if (st) {
       lastStatus = st;
       const raw = JSON.stringify(st);
-      if (raw !== lastRaw) { lastRaw = raw; emit(st); }
+      const now = Date.now();
+      if (raw !== lastRaw) {
+        lastRaw = raw;
+        lastChangeAt = now;
+        lastEmitAt = now;
+        emit({ ...st, kind: 'progress', quietMs: 0, alive: true });
+      } else if (st.status === 'running' && now - lastEmitAt >= HEARTBEAT_MS) {
+        lastEmitAt = now;
+        const alive = st.pid ? ps.isPidAlive(st.pid) : null;
+        emit({ ...st, kind: 'heartbeat', quietMs: now - lastChangeAt, alive });
+      }
     }
     return st;
   };
@@ -490,6 +505,30 @@ function itemResult(req, segRes, i) {
   return { routineKey: req.routineKey, modo: req.modo, outcome: o === 'integrity' ? 'error' : o, status: st, exitCode, elevated: req.elevate };
 }
 
+function emitHook(hooks, payload) {
+  if (typeof hooks.onProgress !== 'function') return;
+  try { hooks.onProgress(payload); } catch (_) {}
+}
+
+// Resumo de um item para a UI: { index, routineKey, modo, outcome, msg, durationMs }
+function resultSummary(r, index) {
+  if (!r) return null;
+  const st = r.status && typeof r.status === 'object' ? r.status : {};
+  return {
+    index, routineKey: r.routineKey, modo: r.modo || '', outcome: r.outcome,
+    msg: typeof st.msg === 'string' ? st.msg.slice(0, 300) : '',
+    durationMs: Number.isFinite(st.durationMs) ? st.durationMs : null, exitCode: Number.isInteger(r.exitCode) ? r.exitCode : null
+  };
+}
+
+// Entrada de results[] do status do lote (item já terminado) -> resumo para a UI
+function finishedEntry(req, index, e) {
+  if (!e || typeof e !== 'object' || !e.status || e.status === 'running') return null;
+  const exitCode = Number.isInteger(e.exitCode) ? e.exitCode : null;
+  const o = classifyOutcome(e, exitCode, req.elevate);
+  return resultSummary({ routineKey: req.routineKey, modo: req.modo, outcome: o === 'integrity' ? 'error' : o, exitCode, status: e }, index);
+}
+
 function overallOutcome(results) {
   const outs = results.map((r) => r.outcome);
   if (outs.includes('cancelled')) return 'cancelled';
@@ -529,6 +568,13 @@ async function runBatch(reqs, hooks = {}, jobId = null, { appElevated = false, r
         continue;
       }
       const firstIndex = seg.items[0].i;
+      const doneBefore = results.filter(Boolean).length;
+      // Antes do status existir (UAC aberto, PowerShell subindo): a UI já sabe qual trecho começou
+      emitHook(hooks, {
+        batch: true, kind: 'segment-start', percent: Math.round((doneBefore / total) * 100), index: firstIndex, total,
+        indexes: seg.items.map((x) => x.i), elevate: seg.elevate === true, viaUac: seg.elevate === true && appElevated !== true,
+        current: seg.items[0].req.routineKey, currentModo: seg.items[0].req.modo || '', msg: seg.elevate === true && appElevated !== true ? 'Aguardando a permissão de administrador (UAC)...' : '', cancelPending: !!(job && job.cancelRequested), status: 'starting'
+      });
       const segRes = await runBatchSegment(seg.items.map((x) => x.req), seg.elevate, job, {
         onProgress: (st) => {
           if (typeof hooks.onProgress !== 'function') return;
@@ -536,18 +582,27 @@ async function runBatch(reqs, hooks = {}, jobId = null, { appElevated = false, r
           const done = results.filter(Boolean).length;
           const percent = Math.min(99, Math.round(((done + (segPct / 100) * seg.items.length) / total) * 100));
           const localIdx = Number.isInteger(st.batchIndex) ? st.batchIndex : 0;
-          try {
-            hooks.onProgress({
-              batch: true, percent: TERMINAL_ROUTINE_STATUS.has(st.status) ? Math.round(((done + seg.items.length) / total) * 100) : percent,
-              index: firstIndex + localIdx, total, current: st.current || seg.items[Math.min(localIdx, seg.items.length - 1)].req.routineKey,
-              currentModo: st.currentModo || '', msg: typeof st.msg === 'string' ? st.msg.slice(0, 500) : '', cancelPending: st.cancelPending === true || !!(job && job.cancelRequested),
-              status: st.status
-            });
-          } catch (_) {}
+          // Itens do trecho que já terminaram (o lote grava results[] a cada item): resultado na hora
+          const finished = Array.isArray(st.results) ? st.results.slice(0, seg.items.length).map((e, k) => finishedEntry(seg.items[k].req, firstIndex + k, e)).filter(Boolean) : [];
+          emitHook(hooks, {
+            batch: true, kind: st.kind === 'heartbeat' ? 'heartbeat' : 'progress',
+            percent: TERMINAL_ROUTINE_STATUS.has(st.status) ? Math.round(((done + seg.items.length) / total) * 100) : percent,
+            index: firstIndex + localIdx, total, current: st.current || seg.items[Math.min(localIdx, seg.items.length - 1)].req.routineKey,
+            currentModo: st.currentModo || '', msg: typeof st.msg === 'string' ? st.msg.slice(0, 500) : '', cancelPending: st.cancelPending === true || !!(job && job.cancelRequested),
+            status: st.status, quietMs: Number.isFinite(st.quietMs) ? st.quietMs : 0, alive: st.alive === true ? true : (st.alive === false ? false : null),
+            finished
+          });
         },
         onStillRunning: hooks.onStillRunning
       }, { appElevated: appElevated === true });
       seg.items.forEach(({ req, i }, k) => { results[i] = itemResult(req, segRes, k); });
+      // Fim do trecho: resultado final de cada item, inclusive quando o trecho nem começou
+      // (UAC recusado, core adulterado, falha ao lançar), que antes deixava as etapas "Pendente"
+      emitHook(hooks, {
+        batch: true, kind: 'segment-end', percent: Math.round((results.filter(Boolean).length / total) * 100), index: seg.items[seg.items.length - 1].i, total,
+        current: seg.items[seg.items.length - 1].req.routineKey, currentModo: seg.items[seg.items.length - 1].req.modo || '', msg: '', cancelPending: !!(job && job.cancelRequested), status: segRes.outcome,
+        finished: seg.items.map(({ i }) => resultSummary(results[i], i))
+      });
     }
     const outcome = overallOutcome(results);
     return { outcome, results };
@@ -565,7 +620,7 @@ async function runBatch(reqs, hooks = {}, jobId = null, { appElevated = false, r
 async function runRoutine(req, hooks = {}, jobId = null, opts = {}) {
   if (!req.items && !req.backupName) {
     const res = await runBatch([req], {
-      onProgress: (st) => { if (typeof hooks.onProgress === 'function') { try { hooks.onProgress({ rotina: req.routineKey, status: 'running', msg: st.msg, percent: st.percent, cancelPending: st.cancelPending }); } catch (_) {} } },
+      onProgress: (st) => { if (st.kind === 'segment-start' || st.kind === 'segment-end') return; if (typeof hooks.onProgress === 'function') { try { hooks.onProgress({ rotina: req.routineKey, status: 'running', msg: st.msg, percent: st.percent, cancelPending: st.cancelPending }); } catch (_) {} } },
       onStillRunning: hooks.onStillRunning
     }, jobId, opts);
     const r = res.results[0];
