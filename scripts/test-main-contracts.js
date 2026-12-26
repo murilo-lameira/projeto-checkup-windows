@@ -99,6 +99,12 @@ t('antivírus: sempre elevado, só modos da whitelist, tempo por modo', () => {
   assert.strictEqual(routines.getRoutineTimeoutMs('antivirus', 'completa'), 240 * 60 * 1000);
   assert.strictEqual(routines.getRoutineTimeoutMs('antivirus', 'ameacas'), 5 * 60 * 1000);
 });
+t('análise própria: nunca elevada, só de perfil, com arquivo do core conferido', () => {
+  assert.strictEqual(routines.validateRoutineRequest('analise', { elevate: true }).elevate, false);
+  assert.ok(routines.PROFILE_ROUTINES.has('analise'));
+  throws(() => routines.validateRoutineRequest('analise', { modo: 'remover' }), /Modo/);
+  assert.ok(coreTrust.CORE_FILES.includes('AnaliseAmeacas.ps1'));
+});
 t('antivírus: offline (reinicia o PC) só roda sozinha', () => {
   const off = { routineKey: 'antivirus', modo: 'offline' };
   assert.strictEqual(routines.validateBatchRequest([off]).length, 1);

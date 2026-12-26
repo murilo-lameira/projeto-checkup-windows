@@ -71,6 +71,7 @@ Além do **Master Card "Checkup & Manutenção Geral"**, a aba oferece 16 rotina
 ### 5. 🛡️ Antivírus (em desenvolvimento para a 1.5.0)
 * **Comanda o Microsoft Defender:** estado da proteção, verificação rápida e completa (com cancelar), atualização das definições, lista e remoção de ameaças com confirmação.
 * **Pontos de atenção:** ameaças permitidas, proteção desligada nos últimos meses, falta de verificação completa e exclusões do Defender.
+* **Análise do CheckUP:** procura sinais suspeitos por conta própria, sem depender do antivírus e sem alterar nada.
 * **Verificação offline:** reinicia o PC na hora. É recusada com BitLocker ativo ou ambiente de recuperação desligado.
 
 ### 6. 📑 Relatórios HTML/PDF
@@ -88,6 +89,7 @@ Projeto CheckUP/
 │   ├── checkup.ps1            # Diagnóstico mestre WMI/CIM
 │   ├── ExecutarRotina.ps1     # Despachante das rotinas, modo lote e cancelamento
 │   ├── RotinasLimpeza.ps1     # Submódulo REA (navegadores, registro, duplicados, EcoQoS)
+│   ├── AnaliseAmeacas.ps1     # Análise própria de sinais suspeitos
 │   ├── PastaStatusElevada.ps1 # Pasta de status protegida para processos elevados
 │   └── *.bat / Instalar_*.ps1 # Launchers antigos, desativados
 ├── scripts/                   # Validação (validate-qa.js), testes, manifesto do core e build
@@ -118,10 +120,11 @@ npm install              # 1. Instalar dependências
 npm run validate         # 2. Validação estática (seções 1 a 4)
 npm run test:core        # 3. Testes do core PowerShell
 npm run test:main        # 4. Testes do processo principal
-npm run test:antivirus   # 5. Testes da rotina antivirus (Defender simulado)
-npm start                # 6. Iniciar em modo de desenvolvimento
-npm run build            # 7. Gerar instalador e portátil em dist/ (com manifesto do core)
-npm run verify:package   # 8. Conferir o asar gerado (dados pessoais e fuses)
+npm run test:analise     # 5. Testes da análise própria
+npm run test:antivirus   # 6. Testes da rotina antivirus (Defender simulado)
+npm start                # 7. Iniciar em modo de desenvolvimento
+npm run build            # 8. Gerar instalador e portátil em dist/ (com manifesto do core)
+npm run verify:package   # 9. Conferir o asar gerado (dados pessoais e fuses)
 ```
 
 ---

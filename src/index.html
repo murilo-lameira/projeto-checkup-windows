@@ -1176,6 +1176,24 @@
 
                     <div class="glass-panel av-threats-panel">
                         <div class="panel-header-row av-threats-head">
+                            <span class="caption-caps">Análise do CheckUP</span>
+                            <div class="av-threats-actions">
+                                <button id="btnAvAnalyze" class="btn-copper av-btn" type="button">
+                                    <span aria-hidden="true" class="material-symbols-outlined">search</span> Procurar sinais suspeitos
+                                </button>
+                            </div>
+                        </div>
+                        <p class="av-note" id="avAnalysisNote" role="status">Segunda opinião do próprio CheckUP, sem usar o antivírus. Procura sinais suspeitos em programas abertos, inicialização, tarefas, serviços, rede e arquivos. Só lê: não apaga nem envia nada.</p>
+                        <div class="av-table-wrap custom-scrollbar" id="avAnalysisWrap" hidden>
+                            <table class="programs-table av-table">
+                                <thead><tr><th>Risco</th><th>O que foi encontrado</th><th>Por que chama atenção</th><th>Onde</th></tr></thead>
+                                <tbody id="avAnalysisBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="glass-panel av-threats-panel">
+                        <div class="panel-header-row av-threats-head">
                             <span class="caption-caps">Ameaças encontradas</span>
                             <div class="av-threats-actions">
                                 <button id="btnAvThreats" class="btn-copper av-btn" type="button">

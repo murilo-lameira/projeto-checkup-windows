@@ -216,6 +216,33 @@ const AV_THREAT_STATUS = {
         return avPageLoading;
     }
 
+    // Achados da rotina 'analise'. Interrompida ou com falha, não sobra tabela de uma análise antiga.
+    function renderAvAnalysis(st, text) {
+        const list = st && st.findings ? [].concat(st.findings) : [];
+        const total = Math.max(Number(st && st.findingsTotal) || 0, list.length);
+        let note = text;
+        if (list.length) note += ' Um sinal suspeito não prova que há vírus: confira o que você não reconhece antes de apagar qualquer coisa.';
+        else if (st && st.outcome === 'done') note += ' Isso não garante que o PC está sem vírus; use também as verificações do antivírus.';
+        if (total > list.length) note += ` Mostrando ${list.length} de ${total}.`;
+        document.getElementById('avAnalysisNote').textContent = note;
+        document.getElementById('avAnalysisBody').replaceChildren(...list.map((f) => {
+            const tr = document.createElement('tr');
+            const high = f.level === 'alto';
+            const badge = document.createElement('span');
+            badge.className = `smart-badge ${high ? 'badge-critical' : 'badge-warning'}`;
+            badge.textContent = high ? 'Alto' : 'Médio';
+            tr.appendChild(document.createElement('td')).appendChild(badge);
+            [`${f.area}: ${f.title}`, f.reason, f.target].forEach((value, i) => {
+                const td = document.createElement('td');
+                td.textContent = value || '--';
+                if (i === 2) td.className = 'av-path';
+                tr.appendChild(td);
+            });
+            return tr;
+        }));
+        document.getElementById('avAnalysisWrap').hidden = list.length === 0;
+    }
+
     function setAvResult(level, text) {
         const el = document.getElementById('avResult');
         if (!el) return;
@@ -225,9 +252,9 @@ const AV_THREAT_STATUS = {
     }
 
     // Executa um modo da rotina 'antivirus'. O Defender não dá percentual: mostra o tempo decorrido.
-    async function runAntivirusAction(btn, modo, name, riskKey) {
+    async function runAntivirusAction(btn, modo, name, riskKey, routineKey = 'antivirus') {
         if (activeRoutineJob && activeRoutineJob.button === btn) {
-            const canStop = modo === 'rapida' || modo === 'completa';
+            const canStop = routineKey === 'analise' || modo === 'rapida' || modo === 'completa';
             if (!canStop) { showToast('info', name, 'Esta etapa termina sozinha em instantes.'); return; }
             const stop = await showDialog({ title: 'Cancelar verificação', icon: '⏹️', message: 'Parar a verificação agora? A parte que falta do PC não será verificada.', confirmText: 'Parar verificação', cancelText: 'Continuar', initialFocus: 'cancel', returnFocus: btn });
             if (stop) requestActiveCancel();
@@ -237,18 +264,20 @@ const AV_THREAT_STATUS = {
         if (riskKey && !(await confirmRoutineRisk(riskKey, btn))) return;
         if (isRoutineBusy()) return;
 
+        const analysis = routineKey === 'analise';
+        const show = analysis ? (_, text) => { document.getElementById('avAnalysisNote').textContent = text; } : setAvResult;
         const startedAt = Date.now();
         const tick = () => {
             const s = Math.floor((Date.now() - startedAt) / 1000);
             const two = (n) => String(n).padStart(2, '0');
             const h = Math.floor(s / 3600);
-            setAvResult('', `${name} em andamento há ${h ? `${h}:` : ''}${two(Math.floor(s / 60) % 60)}:${two(s % 60)}. Se o Windows pedir permissão de Administrador, aceite.`);
+            show('', `${name} em andamento há ${h ? `${h}:` : ''}${two(Math.floor(s / 60) % 60)}:${two(s % 60)}.${analysis ? '' : ' Se o Windows pedir permissão de Administrador, aceite.'}`);
         };
         tick();
         avElapsedTimer = setInterval(tick, 1000);
         let st = null;
         try {
-            st = await executeIndividualRoutine('antivirus', { name, button: btn, modo });
+            st = await executeIndividualRoutine(routineKey, { name, button: btn, modo });
         } finally {
             clearInterval(avElapsedTimer);
             avElapsedTimer = null;
@@ -256,7 +285,12 @@ const AV_THREAT_STATUS = {
         const outcome = st ? st.outcome : 'launch-fail';
         const level = outcome === 'done' ? 'good' : (outcome === 'error' || outcome === 'launch-fail' || outcome === 'stalled' ? 'bad' : 'warn');
         const fallback = outcome === 'uac-cancel' ? 'A permissão de Administrador foi recusada. Nada foi feito.' : `${name}: não foi possível concluir.`;
-        setAvResult(level, (st && outcome !== 'uac-cancel' && st.msg) || fallback);
+        const text = (st && outcome !== 'uac-cancel' && st.msg) || fallback;
+        if (analysis) {
+            renderAvAnalysis(st, text);
+            return;
+        }
+        setAvResult(level, text);
         if (st && Array.isArray(st.threats)) avElevatedReport = { threats: st.threats, threatTotal: st.threatTotal, activeCount: st.activeCount };
         if (st && typeof st.exclusionsOk === 'boolean') {
             const list = st.exclusions ? [].concat(st.exclusions) : [];
@@ -277,5 +311,7 @@ CK_BOOT.push(function antivirusBoot() {
         const btn = document.getElementById(id);
         if (btn) btn.addEventListener('click', () => runAntivirusAction(btn, modo, name, riskKey));
     });
+    const analyze = document.getElementById('btnAvAnalyze');
+    if (analyze) analyze.addEventListener('click', () => runAntivirusAction(analyze, '', 'Análise do CheckUP', null, 'analise'));
     document.getElementById('btnAvRefresh')?.addEventListener('click', () => loadAntivirusPage(true));
 });

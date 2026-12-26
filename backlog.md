@@ -92,6 +92,7 @@ Este backlog rastreia as entregas do **Projeto CheckUP Windows**. A versão **1.
 - [ ] Arquivo de teste EICAR: a ameaça aparece na lista (com e sem Administrador) e Remover trata o que estiver ativo.
 - [ ] Verificação offline com BitLocker ativo ou WinRE desligado (`reagentc /info`): deve recusar sem reiniciar.
 - [ ] Verificação offline permitida, com tudo salvo: o PC reinicia, verifica e volta ao Windows.
+- [ ] Análise do CheckUP em Windows real: conferir falsos positivos e se o Defender não bloqueia o script.
 - [ ] Revisão cruzada do Gemini (não disponível no ambiente em que a aba foi feita).
 
 ---
