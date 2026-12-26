@@ -14,7 +14,7 @@ Este documento detalha as **16 rotinas granulares**, as rotinas auxiliares, o mo
 
 | # | ID (`-Rotina`) | Botão na UI | Elevada? | Risco | Mecanismo nativo | Escopo |
 | :- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | `dns` | `#btnSingleDns` | `-Modo flush`: não; reset (padrão): sim | Atenção | `ipconfig /flushdns`; reset: `netsh winsock reset` + `netsh int ip reset` | Flush só limpa o cache. O reset redefine a pilha TCP/IP e exige reinício. |
+| 1 | `dns` | `#btnSingleDns` | `-Modo flush`: não; reset (padrão): sim | Atenção | `Clear-DnsClientCache` (alternativa: `ipconfig /flushdns`); reset: `netsh winsock reset` + `netsh int ip reset` | Flush só limpa o cache. O reset redefine a pilha TCP/IP e exige reinício. |
 | 2 | `temp` | `#btnSingleTemp` | `-Modo user`: não; `-Modo system`: sim | Atenção | `Remove-Item` em `%TEMP%` e `C:\Windows\Temp`, Delivery Optimization e GPU Shader Cache | Sem passar pela Lixeira; protege `*checkup*`. |
 | 3 | `trim` | `#btnSingleTrim` | Sim | Seguro | `Optimize-Volume -ReTrim` (SSD) / `defrag C: /O` (HDD) | Só o volume do sistema. |
 | 4 | `sfc` | `#btnSingleSfc` | Sim | Seguro | `sfc /scannow` | Restaura arquivos protegidos. |

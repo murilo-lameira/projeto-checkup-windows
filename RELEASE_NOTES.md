@@ -28,7 +28,9 @@ A 1.4.0 fecha o backlog de desenvolvimento. O CheckUP deixa de mexer em pastas d
 - **Economia medida:** o ganho aparece pelo espaço livre antes e depois da rotina.
 - **Desempenho:** a abertura passa de 6 para 3 processos PowerShell. Clicar na Otimização não abre processos. Com a janela minimizada, a telemetria não consome processos.
 - **Manutenção geral e tarefa mensal:** usam o lote `temp:system,sfc,dism,trim`.
-- **Flush de DNS sem administrador:** `dns -Modo flush` limpa o cache sem UAC.
+- **Flush de DNS sem administrador:** `dns -Modo flush` limpa o cache sem UAC, com `Clear-DnsClientCache` (o `ipconfig /flushdns` pede elevação em builds recentes do Windows 11).
+- **Tela de progresso da manutenção:** cada etapa mostra resultado, motivo e tempo assim que termina. O painel "Agora" indica se o processo continua ativo.
+- **Correção nas rotinas elevadas:** SFC, DISM, TRIM e temporários do sistema falhavam com exit 43 no primeiro build da 1.4.0. Se você instalou esse build, gere e instale o atual.
 
 ### 🖥️ Interface e acessibilidade
 - **Navegação por teclado:** foco visível, abas e perfis por teclado, modais com foco preso, Esc para fechar e `prefers-reduced-motion`.

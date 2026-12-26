@@ -71,6 +71,8 @@ Este backlog rastreia as entregas do **Projeto CheckUP Windows**. A versão **1.
 ## 🧭 Pós-1.4.0
 
 - [x] **Modal da Manutenção Geral:** resultado e motivo por etapa na hora, tempo por etapa, painel "Agora" com sinal de vida do processo e contador de etapas finalizadas (antes, etapas do trecho elevado ficavam "Pendente" quando ele falhava).
+- [x] **Rotinas elevadas com exit 43:** no bootstrap de `src/main/coreTrust.js`, os SIDs `$S`, `$A` e `$U` eram sombreados por variáveis locais `$s`, `$a` e `$u` (o PowerShell ignora maiúsculas). Renomeados para `$ckSidSys`, `$ckSidAdm` e `$ckSidUsr`, com teste de regressão em `npm run test:main`.
+- [x] **`dns -Modo flush` sem admin:** usa `Clear-DnsClientCache`, com `ipconfig /flushdns` como alternativa, porque o `ipconfig` pede elevação em builds recentes do Windows 11.
 
 ---
 
@@ -94,6 +96,8 @@ Testes que dependem de interação real com UAC e com o Windows. Nenhum foi exec
 
 - [ ] Instalar o NSIS (pede UAC, Program Files) e abrir sem UAC.
 - [ ] Portátil abre e não se apaga.
+- [ ] Manutenção 6 em 1 com UAC aceito: nenhuma etapa com exit 43, e cada etapa mostra tempo e resultado ao terminar.
+- [ ] Manutenção 6 em 1 com UAC recusado: as etapas de administrador viram "UAC recusado" na hora.
 - [ ] Lote `temp(user)` + `sfc` + `dism` com um só UAC e progresso real.
 - [ ] Lote misto com UAC negado resulta em status parcial.
 - [ ] App como Administrador pula rotinas de perfil (exit 6) e bloqueia exportação e desinstalação HKCU.
