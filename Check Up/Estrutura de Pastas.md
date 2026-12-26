@@ -25,6 +25,7 @@ Projeto CheckUP/
 │   ├── ExecutarRotina.ps1          # Despachante das rotinas, modo lote e cancelamento
 │   ├── RotinasLimpeza.ps1          # Submódulo REA (navegadores, registro, duplicados, EcoQoS)
 │   ├── AnaliseAmeacas.ps1          # Análise própria de sinais suspeitos (rotina analise)
+│   ├── VerificacaoClamAv.ps1       # Segundo antivírus, ClamAV (rotina clamav)
 │   ├── PastaStatusElevada.ps1      # Pasta de status protegida para processos elevados
 │   ├── Ferramenta_Reparo.bat       # DESATIVADO
 │   ├── CriarTarefa.bat             # DESATIVADO
@@ -40,6 +41,7 @@ Projeto CheckUP/
 │   ├── verify-package.js           # Confere o asar (npm run verify:package)
 │   ├── test-core-contracts.ps1     # Contratos do core (npm run test:core)
 │   ├── test-analise.ps1            # Regras da análise própria (npm run test:analise)
+│   ├── test-clamav.ps1             # Rotina clamav com motor simulado (npm run test:clamav)
 │   ├── test-antivirus.ps1          # Rotina antivirus com Defender simulado (npm run test:antivirus)
 │   ├── test-main-contracts.js      # Contratos do processo principal (npm run test:main)
 │   ├── test-static-coherence.js    # Coerência estática do projeto

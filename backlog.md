@@ -80,6 +80,9 @@ Este backlog rastreia as entregas do **Projeto CheckUP Windows**. A versão **1.
 
 - [x] Rotina `antivirus`, tela, IPC e testes com Defender simulado (`npm run test:antivirus`).
 - [x] Verificação offline com confirmação e recusa em caso de BitLocker, WinRE, ARM ou Defender passivo.
+- [x] Análise própria de sinais suspeitos (`analise`).
+- [x] Segundo antivírus ClamAV (`clamav`): instalar, atualizar lista, verificação rápida e completa.
+- [ ] Quarentena dos arquivos achados pelo ClamAV (mover com confirmação e poder desfazer). Hoje só avisa.
 
 **Teste manual no Windows (nenhum item foi executado ainda):**
 - [ ] `npm run validate`, `npm run test:core`, `npm run test:main` e `npm run test:antivirus` no Windows PowerShell 5.1.
@@ -93,6 +96,9 @@ Este backlog rastreia as entregas do **Projeto CheckUP Windows**. A versão **1.
 - [ ] Verificação offline com BitLocker ativo ou WinRE desligado (`reagentc /info`): deve recusar sem reiniciar.
 - [ ] Verificação offline permitida, com tudo salvo: o PC reinicia, verifica e volta ao Windows.
 - [ ] Análise do CheckUP em Windows real: conferir falsos positivos e se o Defender não bloqueia o script.
+- [ ] ClamAV: instalar pela aba (UAC aceito e recusado); conferir se a assinatura dos `.exe` é aceita.
+- [ ] ClamAV: baixar a lista, verificação rápida, cancelar a completa e conferir que o `clamscan` fechou.
+- [ ] ClamAV: nome de arquivo com acento aparece certo e a pasta do OneDrive não é lida.
 - [ ] Revisão cruzada do Gemini (não disponível no ambiente em que a aba foi feita).
 
 ---

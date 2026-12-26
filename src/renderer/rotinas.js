@@ -934,6 +934,24 @@ CK_BOOT.push(function rotinasBoot() {
                 confirmText: 'Iniciar verificação'
             }
         },
+        clamInstall: {
+            level: 'safe',
+            hint: 'Baixa e instala o ClamAV, da Cisco.',
+            confirm: {
+                title: 'Instalar o ClamAV',
+                message: 'O CheckUP vai baixar o ClamAV, um antivírus gratuito da Cisco, pelo Winget (o instalador de programas da Microsoft), e depois a lista de vírus. O Windows vai pedir permissão de Administrador.\n\nO Microsoft Defender continua ligado. Para tirar o ClamAV depois, use a lista de programas do CheckUP ou do Windows.',
+                confirmText: 'Baixar e instalar'
+            }
+        },
+        clamFull: {
+            level: 'safe',
+            hint: 'O ClamAV lê os discos internos do PC.',
+            confirm: {
+                title: 'Verificação completa do ClamAV',
+                message: 'O ClamAV vai ler os discos internos do PC. Isso pode levar várias horas e deixar o computador mais lento.\n\nO OneDrive fica de fora, para não baixar seus arquivos da nuvem. Você pode continuar usando o PC, mas o CheckUP não inicia outras rotinas até terminar. Dá para cancelar a qualquer momento.',
+                confirmText: 'Iniciar verificação'
+            }
+        },
         avOffline: {
             level: 'caution',
             hint: 'Reinicia o PC e verifica antes de o Windows carregar.',

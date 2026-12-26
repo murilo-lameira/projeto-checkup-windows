@@ -7,7 +7,7 @@
 [CmdletBinding()]
 param (
     [Parameter(Mandatory = $true)]
-    [ValidateSet("dns", "temp", "trim", "sfc", "dism", "winget", "wupdate", "shield", "winsxs", "battery", "profile", "restore", "restorereg", "browserclean", "explorerclean", "thumbclean", "regclean", "recyclebin", "duplicates", "cloudclean", "driveraudit", "processfreeze", "antivirus", "analise", "lote")]
+    [ValidateSet("dns", "temp", "trim", "sfc", "dism", "winget", "wupdate", "shield", "winsxs", "battery", "profile", "restore", "restorereg", "browserclean", "explorerclean", "thumbclean", "regclean", "recyclebin", "duplicates", "cloudclean", "driveraudit", "processfreeze", "antivirus", "analise", "clamav", "lote")]
     [string]$Rotina,
 
     # Só com -Rotina lote: lista "rotina[:modo],rotina[:modo]" executada em sequência, cada uma
@@ -365,10 +365,11 @@ $script:BatchAllowed = @{
     thumbclean = @(""); regclean = @(""); recyclebin = @(""); duplicates = @(""); cloudclean = @("")
     driveraudit = @(""); processfreeze = @("")
     antivirus = @("rapida", "completa", "offline", "atualizar", "remover", "ameacas"); analise = @("")
+    clamav = @("instalar", "atualizar", "rapida", "completa")
 }
 $script:CancelSafeRoutines = @("temp", "browserclean", "explorerclean", "cloudclean", "duplicates", "driveraudit", "battery", "trim", "regclean", "recyclebin", "analise")
-# Rotina que lê a sentinela e para sozinha (o pai não mata: o Defender precisa receber o pedido)
-$script:CancelSelfRoutines = @("antivirus")
+# Rotina que lê a sentinela e para sozinha: o Defender precisa receber o pedido; a do ClamAV limpa a pasta temporária
+$script:CancelSelfRoutines = @("antivirus", "clamav")
 
 function Read-CheckupChildStatus {
     param([string]$Path)
@@ -1566,6 +1567,19 @@ switch ($Rotina) {
             Write-RoutineLog "error" "Falha na análise: $($_.Exception.Message)" 100 -exitCode 1
         }
         exit $anCode
+    }
+
+    "clamav" {
+        # Lê pastas do usuário e guarda a base no perfil: só sem elevação (o instalador pede o próprio UAC)
+        if (Test-CheckupAdminPrivilege) { Write-CheckupNoAdminRequired }
+        $clCode = 1
+        try {
+            . (Join-Path $PSScriptRoot "VerificacaoClamAv.ps1")
+            $clCode = Invoke-CheckupClam -Acao $Modo.ToLowerInvariant()
+        } catch {
+            Write-RoutineLog "error" "Falha no ClamAV: $($_.Exception.Message)" 100 -exitCode 1
+        }
+        exit $clCode
     }
 }
 

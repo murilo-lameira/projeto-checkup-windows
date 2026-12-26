@@ -1,6 +1,6 @@
 # 🛠️ Manutenção do Sistema & Scripts Nativos
 
-O **Projeto CheckUP Windows** aciona as ferramentas oficiais do Windows de forma assíncrona e segura, cumprindo a regra inviolável de **zero executáveis de terceiros**.
+O **Projeto CheckUP Windows** aciona as ferramentas oficiais do Windows de forma assíncrona e segura, cumprindo a regra inviolável de **zero executáveis de terceiros** (única exceção: o ClamAV, opcional).
 
 > 📌 **Detalhe de cada rotina:** [[Catálogo de Rotinas]] (tabela das 16 rotinas, modos de registro, lote e códigos de saída).
 
@@ -37,6 +37,7 @@ O **Projeto CheckUP Windows** aciona as ferramentas oficiais do Windows de forma
 | `npm run test:core` | `scripts/test-core-contracts.ps1`: contratos do core (exit 41 com pasta de status recusada, exit 2 com `-ItemsSha256` divergente e outros). |
 | `npm run test:main` | `scripts/test-main-contracts.js`: contratos do processo principal. |
 | `npm run test:analise` | `scripts/test-analise.ps1`: regras da análise própria com processos, tarefas e arquivos de mentira. |
+| `npm run test:clamav` | `scripts/test-clamav.ps1`: rotina `clamav` com motor, assinatura e Winget simulados. Com `-RealClamScan <caminho>`, testa também o `clamscan` verdadeiro. |
 | `npm run test:antivirus` | `scripts/test-antivirus.ps1`: rotina `antivirus` com o Defender simulado (limpo, ameaça, cancelamento, falha, outro antivírus, bloqueios da offline). Não verifica o PC. |
 | `scripts/test-static-coherence.js` | Verificação estática de coerência do projeto. |
 | `scripts/smoke-electron.js` | Sobe o Electron invisível, com `-TimeoutSec`. |

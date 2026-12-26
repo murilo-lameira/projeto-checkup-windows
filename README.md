@@ -72,6 +72,7 @@ Além do **Master Card "Checkup & Manutenção Geral"**, a aba oferece 16 rotina
 * **Comanda o Microsoft Defender:** estado da proteção, verificação rápida e completa (com cancelar), atualização das definições, lista e remoção de ameaças com confirmação.
 * **Pontos de atenção:** ameaças permitidas, proteção desligada nos últimos meses, falta de verificação completa e exclusões do Defender.
 * **Análise do CheckUP:** procura sinais suspeitos por conta própria, sem depender do antivírus e sem alterar nada.
+* **ClamAV (opcional):** segundo antivírus, instalado pela aba com o Winget. Verificação rápida e completa com lista de vírus própria; avisa e não apaga.
 * **Verificação offline:** reinicia o PC na hora. É recusada com BitLocker ativo ou ambiente de recuperação desligado.
 
 ### 6. 📑 Relatórios HTML/PDF
@@ -90,6 +91,7 @@ Projeto CheckUP/
 │   ├── ExecutarRotina.ps1     # Despachante das rotinas, modo lote e cancelamento
 │   ├── RotinasLimpeza.ps1     # Submódulo REA (navegadores, registro, duplicados, EcoQoS)
 │   ├── AnaliseAmeacas.ps1     # Análise própria de sinais suspeitos
+│   ├── VerificacaoClamAv.ps1  # Segundo antivírus (ClamAV)
 │   ├── PastaStatusElevada.ps1 # Pasta de status protegida para processos elevados
 │   └── *.bat / Instalar_*.ps1 # Launchers antigos, desativados
 ├── scripts/                   # Validação (validate-qa.js), testes, manifesto do core e build
@@ -122,6 +124,7 @@ npm run test:core        # 3. Testes do core PowerShell
 npm run test:main        # 4. Testes do processo principal
 npm run test:analise     # 5. Testes da análise própria
 npm run test:antivirus   # 6. Testes da rotina antivirus (Defender simulado)
+npm run test:clamav      #    Testes da rotina clamav (motor simulado)
 npm start                # 7. Iniciar em modo de desenvolvimento
 npm run build            # 8. Gerar instalador e portátil em dist/ (com manifesto do core)
 npm run verify:package   # 9. Conferir o asar gerado (dados pessoais e fuses)
@@ -131,7 +134,7 @@ npm run verify:package   # 9. Conferir o asar gerado (dados pessoais e fuses)
 
 ## 🛡️ Regras Invioláveis & Licença
 
-1. **Zero executáveis de terceiros:** só APIs e binários nativos do Windows.
+1. **Zero executáveis de terceiros:** só APIs e binários nativos do Windows. Única exceção: o ClamAV, instalado pelo Winget só se você pedir.
 2. **Comandos seguros:** PowerShell via `-EncodedCommand` (Base64 UTF-16LE), imune a injeção pelo `cmd.exe`.
 3. **Elevação mínima:** processo elevado não lê nem grava na pasta do usuário; limpeza de perfil roda sem UAC.
 4. **Cofre sincronizado:** `Check Up/*.md` interligado por `[[wikilinks]]`, com no máximo 200 linhas por nota.

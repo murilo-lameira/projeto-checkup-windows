@@ -23,11 +23,11 @@ O **CheckUP Windows** é um utilitário desktop de diagnóstico, telemetria em t
 - **Core (`core/`):** PowerShell nativo (`Get-CimInstance`, P/Invoke Win32 em `ntdll.dll`, `psapi.dll` e `kernel32.dll!SetProcessInformation`, COM `Shell.Application` e `Microsoft.Update.Session`, Registro do Windows). **Sem DLLs de terceiros:** `core/lib/` foi removida na Onda 1.
 - **Fontes e ícones locais (offline-first):** Space Grotesk, Geist e JetBrains Mono via `@fontsource` em `src/assets/fonts/`. Material Symbols em subset de ~18 KB, gerado por `npm run icons:subset` (`scripts/icons/subset-icons.py`). Sem Google Fonts. CSP sem domínios externos e sem `file:`.
 - **Cadeia de confiança do core:** `scripts/gen-core-manifest.js` (`npm run manifest:core`, roda no build) grava o SHA-256 dos `.ps1` em `src/main/core-manifest.json` (gitignored, dentro do asar). Antes de uma rotina elevada, o main confere o core em disco e leva os hashes no `-EncodedCommand` aprovado no UAC. O bootstrap elevado cria `%ProgramData%\CheckUP\core`, copia e confere (exit 42 = core adulterado; exit 43 = pasta recusada) antes do dot-source.
-- **Limitação Crítica:** **Zero Executáveis de Terceiros.** Toda automação usa ferramentas do Windows (`DISM`, `sfc`, `ipconfig`, `netsh`, `winget`, `powercfg`, `defrag`, `Optimize-Volume`, `rstrui.exe`).
+- **Limitação Crítica:** **Zero Executáveis de Terceiros.** Toda automação usa ferramentas do Windows (`DISM`, `sfc`, `ipconfig`, `netsh`, `winget`, `powercfg`, `defrag`, `Optimize-Volume`, `rstrui.exe`). **Única exceção, aprovada pelo dono (dez/2026):** o motor ClamAV, instalado pelo `winget` (`Cisco.ClamAV`) quando o usuário pede. Não vai no pacote. Qualquer outro `.exe` continua proibido.
 
 ## 3. Execução Segura de PowerShell, EcoQoS & Rollback
 - **Blindagem contra `cmd.exe`:** chamadas dinâmicas usam `runPowerShellEncoded` (Base64 UTF-16LE, `-EncodedCommand`) ou scripts `.ps1` parametrizados.
-- **Despachante (`core/ExecutarRotina.ps1`) + pré-validação UAC (`Test-CheckupAdminPrivilege`):** cobre as **16 rotinas** da aba Otimização (`dns`, `temp`, `trim`, `sfc`, `dism`, `winget`, `wupdate`, `winsxs`, `browserclean`, `explorerclean`, `thumbclean`, `regclean`, `duplicates`, `cloudclean`, `driveraudit`, `processfreeze`), as auxiliares (`recyclebin`, `battery`, `profile`, `restore`, `restorereg`, `shield`, `antivirus`, `analise`) e o modo `lote`. Tabela completa em `Check Up/Catálogo de Rotinas.md`.
+- **Despachante (`core/ExecutarRotina.ps1`) + pré-validação UAC (`Test-CheckupAdminPrivilege`):** cobre as **16 rotinas** da aba Otimização (`dns`, `temp`, `trim`, `sfc`, `dism`, `winget`, `wupdate`, `winsxs`, `browserclean`, `explorerclean`, `thumbclean`, `regclean`, `duplicates`, `cloudclean`, `driveraudit`, `processfreeze`), as auxiliares (`recyclebin`, `battery`, `profile`, `restore`, `restorereg`, `shield`, `antivirus`, `analise`, `clamav`) e o modo `lote`. Tabela completa em `Check Up/Catálogo de Rotinas.md`.
 - **Lote (`-Rotina lote`):** várias rotinas em um processo, com um único UAC, progresso real (`percent`) e `item_i.json` por rotina. Cancelamento por sentinela `cancel\cancel.flag` e pelo `jobId`; exit 8 = cancelado.
 - **`dns -Modo flush`:** limpa só o cache DNS, sem admin. O reset de Winsock e TCP/IP exige admin.
 - **Antivírus (`antivirus`, em desenvolvimento para a 1.5.0):** comanda só o Microsoft Defender (módulo `Defender` por caminho absoluto e `MpCmdRun.exe`). Modos `rapida`, `completa`, `offline`, `atualizar`, `remover` e `ameacas`, todos com UAC.
@@ -36,6 +36,10 @@ O **CheckUP Windows** é um utilitário desktop de diagnóstico, telemetria em t
   - Cancelar: a própria rotina lê a sentinela e chama `MpCmdRun -Scan -Cancel`; o pai do lote não a mata.
   - `offline` reinicia o PC na hora: exige confirmação, roda sozinha (nunca em lote com outras) e é recusada, também quando a checagem falha, com Defender passivo, ARM, WinRE desligado ou BitLocker ativo.
 - **Análise própria (`analise`, `core/AnaliseAmeacas.ps1`):** sinais suspeitos em processos, inicialização, tarefas, serviços, rede e arquivos. Só leitura, sem elevação, sem depender do antivírus. Área que falha é avisada; nunca afirma que o PC está limpo. Não reabre arquivos que o Defender já detectou.
+- **ClamAV (`clamav`, `core/VerificacaoClamAv.ps1`):** segundo antivírus, sob demanda. Modos `instalar`, `atualizar`, `rapida` e `completa`, sem elevação (o instalador pede o próprio UAC).
+  - Só abre `%ProgramFiles%\ClamAV\*.exe` com assinatura Authenticode válida. Base e temporários em `%LOCALAPPDATA%\CheckUP\clamav`; a base com mais de 24 h é renovada antes da verificação.
+  - Nunca apaga nem move arquivo. OneDrive fica de fora (ler baixaria da nuvem). Arquivo não lido ou grande demais é contado e o resultado vira `partial`.
+  - Cancelar: a própria rotina encerra o `clamscan` que abriu e limpa a pasta temporária.
 - **Registro (HKLM e HKCU):**
   - `regclean` faz scan por padrão, mostra prévia e aplica só os itens aprovados.
   - `-Modo apply` (HKLM, elevado) grava backup `reg export` em `%ProgramData%\CheckUP\Backups\Registry` (manifesto v3 com SHA-256).
@@ -65,7 +69,7 @@ O **CheckUP Windows** é um utilitário desktop de diagnóstico, telemetria em t
 ## 6. Governança Documental, Testes & Build
 - Nenhum `.md` do repositório pode ultrapassar **200 linhas** (meta `<= 175`). Notas longas são divididas em `<Nota> - Parte 2.md` com links bidirecionais.
 - Sincronização obrigatória com o cofre `Check Up/` e com `backlog.md`.
-- **Testes:** `npm run validate` (`scripts/validate-qa.js`, seções 1 a 4), `npm run test:core` (`scripts/test-core-contracts.ps1`), `npm run test:main` (`scripts/test-main-contracts.js`), `npm run test:antivirus` (`scripts/test-antivirus.ps1`, Defender simulado), `npm run test:analise` (`scripts/test-analise.ps1`), `scripts/test-static-coherence.js` e `scripts/smoke-electron.js` (janela invisível, com `-TimeoutSec`).
+- **Testes:** `npm run validate` (`scripts/validate-qa.js`, seções 1 a 4), `npm run test:core` (`scripts/test-core-contracts.ps1`), `npm run test:main` (`scripts/test-main-contracts.js`), `npm run test:antivirus` (`scripts/test-antivirus.ps1`, Defender simulado), `npm run test:analise` (`scripts/test-analise.ps1`), `npm run test:clamav` (`scripts/test-clamav.ps1`), `scripts/test-static-coherence.js` e `scripts/smoke-electron.js` (janela invisível, com `-TimeoutSec`).
 - **Build:** `win.target` = `nsis` (perMachine, sem escolher pasta; `CheckUP Windows Setup 1.4.0.exe`) e `portable` (`CheckUP Windows 1.4.0.exe`). `build.files` em whitelist (`main.js`, `package.json`, `src/**`). `extraResources` = só `core/`, com filtro que exclui `.bat`, `.cmd` e `Instalar_Rotina.ps1`.
 - **Fuses:** `runAsNode` off, `enableNodeCliInspectArguments` off, `enableNodeOptionsEnvironmentVariable` off, integridade do asar e `onlyLoadAppFromAsar` on.
 - **`npm run verify:package`** reprova o asar que tiver dados pessoais, arquivos internos ou fuses errados.
@@ -75,7 +79,7 @@ O **CheckUP Windows** é um utilitário desktop de diagnóstico, telemetria em t
 Aprovadas pelo dono. Valem para qualquer código novo.
 
 **Princípio:** processo elevado não lê nem grava em pasta controlada pelo usuário. Limpeza de perfil roda sem elevação.
-- **Sem elevação (exit 6 se o app estiver elevado, `requiresNoAdmin`):** `temp -Modo user`, `browserclean`, `explorerclean`, `thumbclean`, `cloudclean`, `duplicates`, `battery`, `recyclebin`, `dns -Modo flush`, `driveraudit`, `winget`, `processfreeze`, `analise`, `regclean` (scan e `applyuser`), `restorereg -Modo user` e `restore -Modo abrir` (o `rstrui.exe` pede o próprio UAC).
+- **Sem elevação (exit 6 se o app estiver elevado, `requiresNoAdmin`):** `temp -Modo user`, `browserclean`, `explorerclean`, `thumbclean`, `cloudclean`, `duplicates`, `battery`, `recyclebin`, `dns -Modo flush`, `driveraudit`, `winget`, `processfreeze`, `analise`, `clamav`, `regclean` (scan e `applyuser`), `restorereg -Modo user` e `restore -Modo abrir` (o `rstrui.exe` pede o próprio UAC).
 - **Com elevação:** `sfc`, `dism`, `winsxs`, `wupdate`, `trim`, `shield`, `dns` (reset), `profile`, `restore` (criar), `restorereg` (HKLM), `regclean -Modo apply`, `temp -Modo system` e `antivirus` (todos os modos).
 - **Códigos de saída:** 0 = ok ou parcial; 1 = erro; 2 = parâmetros ou itens recusados; 5 = falta de admin; 6 = rotina de perfil com app elevado; 8 = cancelado; 41 = pasta de status recusada; 42 = core adulterado; 43 = pasta protegida recusada; 1223 = UAC cancelado.
 

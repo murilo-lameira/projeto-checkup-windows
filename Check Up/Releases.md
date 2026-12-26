@@ -11,7 +11,8 @@ Este documento consolida a evolução das versões do **Projeto CheckUP Windows*
 - Nova aba **Antivírus** ([[Funcionalidades]]) que comanda o Microsoft Defender: proteção, verificação rápida, completa e offline, definições e ameaças.
 - Pontos de atenção: ameaças permitidas, proteção desligada, verificação completa nunca feita e exclusões do Defender.
 - Análise do CheckUP: detecção própria de sinais suspeitos, sem depender do antivírus.
-- Nova rotina `antivirus` ([[Catálogo de Rotinas]]), sempre com UAC e sem executáveis de terceiros.
+- Segundo antivírus opcional: ClamAV, instalado pelo Winget a pedido do usuário. É a única exceção à regra de zero executáveis de terceiros.
+- Nova rotina `antivirus` ([[Catálogo de Rotinas]]), sempre com UAC, e rotinas `analise` e `clamav`, sem UAC.
 
 ---
 

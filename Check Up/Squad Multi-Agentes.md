@@ -72,7 +72,7 @@ npm run agents:pixel:clear                   # Limpa o escritório e encerra o e
 
 ## 🛡️ Regras Invioláveis do Squad & Skill Global (`agents-md`)
 
-1. **Zero Executáveis de Terceiros:** Proibido incluir binários `.exe` de terceiros. Todas as 16 rotinas ([[Catálogo de Rotinas]]) usam APIs nativas do Windows.
+1. **Zero Executáveis de Terceiros:** Proibido incluir binários `.exe` de terceiros (única exceção: o ClamAV, instalado pelo Winget a pedido do usuário). Todas as 16 rotinas ([[Catálogo de Rotinas]]) usam APIs nativas do Windows.
 2. **Imunidade de Escapes:** Comandos PowerShell disparados via `child_process.exec` utilizam Base64 UTF-16LE (`-EncodedCommand`).
 3. **Consistência Visual:** Todos os componentes seguem o [[Design System]] Obsidian Telemetry.
 4. **Sincronia do Conhecimento & Regra das 200 Linhas:** Nenhuma funcionalidade é concluída sem atualizar o cofre Obsidian (`Check Up/*.md` com `<= 200` linhas) e o `backlog.md`.

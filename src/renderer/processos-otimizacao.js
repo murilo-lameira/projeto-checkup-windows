@@ -587,7 +587,7 @@ CK_BOOT.push(function processosOtimizacaoBoot() {
 
     // Só rodam sem elevação (o core devolve exit 6 + requiresNoAdmin se chamadas elevadas):
     // tocam o perfil, a Lixeira do próprio usuário ou gravam o relatório no perfil (battery)
-    PROFILE_ROUTINES = new Set(['browserclean', 'explorerclean', 'thumbclean', 'cloudclean', 'duplicates', 'recyclebin', 'battery', 'analise']);
+    PROFILE_ROUTINES = new Set(['browserclean', 'explorerclean', 'thumbclean', 'cloudclean', 'duplicates', 'recyclebin', 'battery', 'analise', 'clamav']);
     // Elevadas pelo mapa (o main aplica o mesmo mapa e é quem decide de fato)
     ELEVATED_ROUTINES = new Set(['sfc', 'dism', 'winsxs', 'wupdate', 'trim', 'dns', 'profile', 'restore', 'restorereg', 'shield', 'antivirus']);
 

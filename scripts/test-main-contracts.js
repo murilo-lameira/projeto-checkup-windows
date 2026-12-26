@@ -105,6 +105,16 @@ t('análise própria: nunca elevada, só de perfil, com arquivo do core conferid
   throws(() => routines.validateRoutineRequest('analise', { modo: 'remover' }), /Modo/);
   assert.ok(coreTrust.CORE_FILES.includes('AnaliseAmeacas.ps1'));
 });
+t('ClamAV: nunca elevado, só modos da whitelist, arquivo do core conferido', () => {
+  for (const modo of ['instalar', 'atualizar', 'rapida', 'completa']) {
+    assert.strictEqual(routines.validateRoutineRequest('clamav', { modo, elevate: true }).elevate, false, modo);
+  }
+  throws(() => routines.validateRoutineRequest('clamav', {}), /Modo/);
+  throws(() => routines.validateRoutineRequest('clamav', { modo: 'remover' }), /Modo/);
+  assert.ok(routines.PROFILE_ROUTINES.has('clamav'));
+  assert.ok(coreTrust.CORE_FILES.includes('VerificacaoClamAv.ps1'));
+  assert.strictEqual(routines.getRoutineTimeoutMs('clamav', 'completa'), 240 * 60 * 1000);
+});
 t('antivírus: offline (reinicia o PC) só roda sozinha', () => {
   const off = { routineKey: 'antivirus', modo: 'offline' };
   assert.strictEqual(routines.validateBatchRequest([off]).length, 1);
