@@ -43,6 +43,27 @@ try {
 } catch {}
 $d = [ordered]@{ av = $av; avError = $avErr; defender = $mp; cloud = $cloud; vbs = $vbs }`
   },
+  // Detalhes do Defender para a aba Antivírus. Sem elevação o Windows pode esconder as ameaças:
+  // threatsOk = false (ou lista vazia) não quer dizer PC limpo; a UI avisa.
+  antivirus: {
+    ttl: 60 * 1000,
+    script: `
+$iso = { param($t) if ($t -and ([datetime]$t).Year -gt 2000) { ([datetime]$t).ToUniversalTime().ToString('o') } else { $null } }
+$m = Get-MpComputerStatus -ErrorAction Stop
+$threats = @(); $threatsOk = $false; $active = 0
+try {
+    $cat = @{}
+    foreach ($t in @(Get-MpThreat -ErrorAction Stop)) { if ($t) { $cat[[string]$t.ThreatID] = $t } }
+    $threats = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object { $_ } | Sort-Object InitialDetectionTime -Descending | Select-Object -First 50 | ForEach-Object {
+        $t = $cat[[string]$_.ThreatID]
+        $st = [int]$_.ThreatStatusID
+        [ordered]@{ id = [string]$_.ThreatID; name = $(if ($t) { [string]$t.ThreatName } else { '' }); severity = $(if ($t) { [int]$t.SeverityID } else { 0 }); status = $st; active = [bool]($t -and $t.IsActive -and (@(2, 3, 4, 5, 6) -notcontains $st)); time = (& $iso $_.InitialDetectionTime); resources = @(@($_.Resources) | Where-Object { $_ } | Select-Object -First 3 | ForEach-Object { [string]$_ }) }
+    })
+    $active = @($cat.Values | Where-Object { $_.IsActive }).Count
+    $threatsOk = $true
+} catch {}
+$d = [ordered]@{ quickScanEnd = (& $iso $m.QuickScanEndTime); fullScanEnd = (& $iso $m.FullScanEndTime); signatureVersion = [string]$m.AntivirusSignatureVersion; signatureUpdated = (& $iso $m.AntivirusSignatureLastUpdated); threatsOk = $threatsOk; threats = $threats; activeCount = $active }`
+  },
   disk: {
     ttl: 2 * 60 * 1000,
     script: `

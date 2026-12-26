@@ -110,7 +110,7 @@ function registerIpcHandlers({ app, getAllowedUrl, getMainWindow, relaunchAsAdmi
         };
       });
       audit.record(entries).catch(() => {});
-      snapshot.invalidate('wasted', 'security', 'disk', 'startup', 'processes');
+      snapshot.invalidate('wasted', 'security', 'antivirus', 'disk', 'startup', 'processes');
     } catch (err) {
       log(`Auditoria: ${err.message}`);
     }
@@ -235,6 +235,7 @@ function registerIpcHandlers({ app, getAllowedUrl, getMainWindow, relaunchAsAdmi
 
   // --- Segurança (restaurar o Defender é a rotina 'shield') ---
   handle('security:status', (e, ...a) => operations.getSecurityStatus({ fresh: vOptFresh(a) }));
+  handle('security:antivirus', (e, ...a) => operations.getAntivirusDetails({ fresh: vOptFresh(a) }));
 
   // --- Diagnóstico (checkup.ps1 elevado) ---
   // jobId reservado de forma síncrona (mesma reserva das rotinas); com a vigia tardia (lateWatch)

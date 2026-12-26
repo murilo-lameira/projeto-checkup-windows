@@ -96,6 +96,7 @@ const checkupAPI = Object.freeze({
   getWastedSpace: (fresh) => (fresh === true ? ipcRenderer.invoke('clean:wasted-space', true) : ipcRenderer.invoke('clean:wasted-space')),
   // Segurança
   getSecurityStatus: (fresh) => (fresh === true ? ipcRenderer.invoke('security:status', true) : ipcRenderer.invoke('security:status')),
+  getAntivirusDetails: (fresh) => (fresh === true ? ipcRenderer.invoke('security:antivirus', true) : ipcRenderer.invoke('security:antivirus')),
   // Diagnóstico
   runDiagnostics: (hooks) => invokeJob('diagnostics:run', [], hooks),
   // Bateria
