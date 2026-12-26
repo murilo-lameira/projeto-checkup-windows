@@ -13,7 +13,7 @@ Projeto CheckUP/
 │   ├── Catálogo de Rotinas.md      # 16 rotinas, modos de registro, lote e códigos de saída
 │   ├── Design System.md            # Obsidian Telemetry, tokens, grid e acessibilidade
 │   ├── Estrutura de Pastas.md      # Este documento
-│   ├── Funcionalidades.md          # Guia das 4 abas e dos módulos
+│   ├── Funcionalidades.md          # Guia das 5 abas e dos módulos
 │   ├── Histórico de Sprints.md     # Memória das Fases 1 a 12
 │   ├── Manutenção e Scripts.md     # Core PowerShell, testes, build e UAC
 │   ├── Pixel Agents.md             # Escritório virtual do squad
@@ -38,6 +38,7 @@ Projeto CheckUP/
 │   ├── convert-icon.js             # Conversor de ícone (.ico)
 │   ├── verify-package.js           # Confere o asar (npm run verify:package)
 │   ├── test-core-contracts.ps1     # Contratos do core (npm run test:core)
+│   ├── test-antivirus.ps1          # Rotina antivirus com Defender simulado (npm run test:antivirus)
 │   ├── test-main-contracts.js      # Contratos do processo principal (npm run test:main)
 │   ├── test-static-coherence.js    # Coerência estática do projeto
 │   ├── smoke-electron.js           # Sobe o Electron invisível, com timeout
@@ -49,7 +50,7 @@ Projeto CheckUP/
 │   │   │                           # elevatedOps.js, programs.js, snapshot.js, telemetry.js,
 │   │   │                           # audit.js, ipc.js, coreTrust.js
 │   │   └── core-manifest.json      # SHA-256 do core (gerado no build; gitignored)
-│   ├── renderer/                   # Interface, um módulo por área: boot, core, acessibilidade,
+│   ├── renderer/                   # Interface, um módulo por área: antivirus, boot, core, acessibilidade,
 │   │                               # dashboard-dados, dashboard-telemetria, dialogos, historico,
 │   │                               # manutencao, perfis-bateria-agendamento, processos-otimizacao,
 │   │                               # programas-relatorio, rotinas
@@ -57,8 +58,8 @@ Projeto CheckUP/
 │   │   ├── fonts/                  # Space Grotesk, Geist e JetBrains Mono (@fontsource)
 │   │   ├── icons/                  # Ícones e Material Symbols em subset
 │   │   └── vendor/                 # apexcharts.min.js (offline)
-│   ├── index.html                  # Estrutura DOM das 4 abas, cards e modais
-│   ├── preload.js                  # window.checkupAPI (33 funções, canais fixos)
+│   ├── index.html                  # Estrutura DOM das 5 abas, cards e modais
+│   ├── preload.js                  # window.checkupAPI (34 funções, canais fixos)
 │   └── style.css                   # Design System Obsidian Telemetry
 ├── AGENTS.md                       # Governança e regras invioláveis (Orquestrador)
 ├── backlog.md                      # Backlog: pendências residuais e checklist UAC

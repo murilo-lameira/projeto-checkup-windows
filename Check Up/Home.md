@@ -12,7 +12,7 @@ O CheckUP é um app desktop em [[Arquitetura|Electron]] e [[Manutenção e Scrip
 | :--- | :--- | :--- |
 | **👥 Squad (6 agentes)** | [[Squad Multi-Agentes]] | Agentes `dev`, `ui_ux`, `qa`, `reviewer`, `doc` e `rea`, com governança e pipeline. |
 | **🏢 Escritório Virtual** | [[Pixel Agents]] | Simulação visual do squad em pixel art. |
-| **✨ Funcionalidades** | [[Funcionalidades]] | Guia das 4 abas, lote, relatórios e agendamento. |
+| **✨ Funcionalidades** | [[Funcionalidades]] | Guia das 5 abas, lote, relatórios e agendamento. |
 | **🧰 Catálogo de Rotinas** | [[Catálogo de Rotinas]] | As 16 rotinas, modos de registro, lote, códigos de saída e REA. |
 | **🛠️ Scripts & Testes** | [[Manutenção e Scripts]] | Core PowerShell, cadeia de confiança, testes, build e UAC. |
 | **🏗️ Arquitetura & Segurança** | [[Arquitetura]] | Janela isolada, processo principal, telemetria, elevação e fontes locais. |

@@ -76,6 +76,26 @@ Este backlog rastreia as entregas do **Projeto CheckUP Windows**. A versão **1.
 
 ---
 
+## 🛡️ Fase 11: aba Antivírus (1.5.0, em desenvolvimento)
+
+- [x] Rotina `antivirus`, tela, IPC e testes com Defender simulado (`npm run test:antivirus`).
+- [x] Verificação offline com confirmação e recusa em caso de BitLocker, WinRE, ARM ou Defender passivo.
+
+**Teste manual no Windows (nenhum item foi executado ainda):**
+- [ ] `npm run validate`, `npm run test:core`, `npm run test:main` e `npm run test:antivirus` no Windows PowerShell 5.1.
+- [ ] Estado da proteção confere com a Segurança do Windows; repetir com outro antivírus ativo, se houver.
+- [ ] Verificação rápida com UAC aceito e com UAC recusado.
+- [ ] Iniciar a verificação completa e cancelar; confirmar na Segurança do Windows que ela parou.
+- [ ] Atualizar definições.
+- [ ] Pontos de atenção: ameaças permitidas e desligamentos conferem com a Segurança do Windows e o Visualizador de Eventos.
+- [ ] Conferir como Administrador lista as mesmas exclusões da Segurança do Windows.
+- [ ] Arquivo de teste EICAR: a ameaça aparece na lista (com e sem Administrador) e Remover trata o que estiver ativo.
+- [ ] Verificação offline com BitLocker ativo ou WinRE desligado (`reagentc /info`): deve recusar sem reiniciar.
+- [ ] Verificação offline permitida, com tudo salvo: o PC reinicia, verifica e volta ao Windows.
+- [ ] Revisão cruzada do Gemini (não disponível no ambiente em que a aba foi feita).
+
+---
+
 ## 🔴 Pendências residuais (abertas na 1.4.0)
 
 Itens que a revisão deixou em aberto e que não bloqueiam a release.

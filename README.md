@@ -68,7 +68,12 @@ Além do **Master Card "Checkup & Manutenção Geral"**, a aba oferece 16 rotina
 * **Lote:** execute várias rotinas em sequência com um único UAC, progresso real e botão de cancelar.
 * **Também na aba:** perfis de serviços (*Gamer*, *Equilibrado*, *Economia*), ponto de restauração, debloat, gestor de inicialização, benchmark de disco e escudo de segurança.
 
-### 5. 📑 Relatórios HTML/PDF
+### 5. 🛡️ Antivírus (em desenvolvimento para a 1.5.0)
+* **Comanda o Microsoft Defender:** estado da proteção, verificação rápida e completa (com cancelar), atualização das definições, lista e remoção de ameaças com confirmação.
+* **Pontos de atenção:** ameaças permitidas, proteção desligada nos últimos meses, falta de verificação completa e exclusões do Defender.
+* **Verificação offline:** reinicia o PC na hora. É recusada com BitLocker ativo ou ambiente de recuperação desligado.
+
+### 6. 📑 Relatórios HTML/PDF
 * Relatório autocontido, com impressão em PDF pelo sistema. Com o app como Administrador, a exportação para o perfil é recusada; o arquivo é salvo em `%USERPROFILE%\checkup_relatorios` quando permitido.
 
 ---
@@ -90,7 +95,7 @@ Projeto CheckUP/
 │   ├── main/                  # Processo principal: PowerShell, rotinas, IPC, telemetria, auditoria
 │   ├── renderer/              # Interface: um módulo por área (dashboard, otimização, rotinas, etc.)
 │   ├── assets/                # Fontes locais (@fontsource), ícones e apexcharts offline
-│   ├── index.html             # Estrutura das 4 abas e modais
+│   ├── index.html             # Estrutura das 5 abas e modais
 │   ├── preload.js             # window.checkupAPI (canais fixos)
 │   └── style.css              # Design System Obsidian Telemetry
 ├── main.js                    # Processo principal do Electron (janela, navegação, ciclo de vida)
@@ -113,9 +118,10 @@ npm install              # 1. Instalar dependências
 npm run validate         # 2. Validação estática (seções 1 a 4)
 npm run test:core        # 3. Testes do core PowerShell
 npm run test:main        # 4. Testes do processo principal
-npm start                # 5. Iniciar em modo de desenvolvimento
-npm run build            # 6. Gerar instalador e portátil em dist/ (com manifesto do core)
-npm run verify:package   # 7. Conferir o asar gerado (dados pessoais e fuses)
+npm run test:antivirus   # 5. Testes da rotina antivirus (Defender simulado)
+npm start                # 6. Iniciar em modo de desenvolvimento
+npm run build            # 7. Gerar instalador e portátil em dist/ (com manifesto do core)
+npm run verify:package   # 8. Conferir o asar gerado (dados pessoais e fuses)
 ```
 
 ---

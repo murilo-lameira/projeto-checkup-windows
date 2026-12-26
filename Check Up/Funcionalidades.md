@@ -1,6 +1,6 @@
 # ✨ Funcionalidades do Sistema
 
-O **Projeto CheckUP Windows** tem um **hub superior com 4 abas** e painéis modulares para monitorar, diagnosticar e manter o Windows 10 e 11. A interface segue o padrão [[Design System|Obsidian Telemetry]] (Dark Glassmorphism adaptado do Google Stitch).
+O **Projeto CheckUP Windows** tem um **hub superior com 5 abas** e painéis modulares para monitorar, diagnosticar e manter o Windows 10 e 11. A interface segue o padrão [[Design System|Obsidian Telemetry]] (Dark Glassmorphism adaptado do Google Stitch).
 
 > **Versão documentada:** 1.4.0. Detalhes de cada rotina em [[Catálogo de Rotinas]]; regras de elevação em [[Arquitetura]].
 
@@ -79,6 +79,20 @@ Cada rotina tem um botão próprio e um selo de risco (Seguro, Atenção ou Irre
 - **Inicialização:** liga e desliga itens de `StartupApproved` por switches.
 - **Benchmark de disco:** leitura e escrita de 100 MB sem cache (`NO_BUFFERING` e `WRITE_THROUGH`), em `%LOCALAPPDATA%\CheckUP\bench`.
 - **Escudo de segurança:** status do Defender e de antivírus de terceiros, lido via `SecurityCenter2` e Core Isolation.
+
+---
+
+### Aba Antivírus (Microsoft Defender)
+> Em desenvolvimento para a 1.5.0. Ainda não testada em Windows real.
+
+- **Proteção do PC:** antivírus em uso, tempo real, nuvem, data das definições e das últimas verificações. Leitura sem UAC. Se a leitura falhar, a aba avisa e não afirma que o PC está limpo.
+- **Verificação rápida (`#btnAvQuick`) e completa (`#btnAvFull`):** com UAC, tempo decorrido e cancelamento. O Defender não informa percentual.
+- **Verificação offline (`#btnAvOffline`):** reinicia o PC na hora e verifica fora do Windows (cerca de 15 min). Pede confirmação e é recusada com BitLocker ativo, ambiente de recuperação (WinRE) desligado, processador ARM ou Defender passivo.
+- **Atualizar definições (`#btnAvUpdate`):** baixa a lista de vírus mais recente.
+- **Ameaças:** lista com gravidade, situação, data e local. `#btnAvThreats` confere como Administrador; `#btnAvRemove` só aparece com ameaça ativa e pede confirmação.
+- **Pontos de atenção:** avisa sobre ameaças marcadas como "Permitir" (o topo muda para "Proteção com ressalvas"), vezes em que o tempo real foi desligado nos últimos 180 dias e falta de verificação completa. Só avisa, não muda nada.
+- **Exclusões do Defender:** o que ele não verifica. Aparecem depois de Conferir como Administrador.
+- **Outro antivírus ativo:** a aba mostra qual é e desativa os botões do Defender.
 
 ---
 

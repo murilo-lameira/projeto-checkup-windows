@@ -23,11 +23,12 @@ const ROUTINE_MODES = {
   restorereg: ['', 'user'],
   browserclean: [''], explorerclean: [''], thumbclean: [''],
   regclean: ['', 'apply', 'applyuser'],
-  recyclebin: [''], duplicates: ['', 'apply'], cloudclean: [''], driveraudit: [''], processfreeze: ['']
+  recyclebin: [''], duplicates: ['', 'apply'], cloudclean: [''], driveraudit: [''], processfreeze: [''],
+  antivirus: ['rapida', 'completa', 'offline', 'atualizar', 'remover', 'ameacas']
 };
 
 // Timeouts por rotina (minutos); demais: 5 min
-const ROUTINE_TIMEOUT_MINUTES = { sfc: 60, dism: 60, winsxs: 60, winget: 30, wupdate: 30, driveraudit: 30, duplicates: 20 };
+const ROUTINE_TIMEOUT_MINUTES = { sfc: 60, dism: 60, winsxs: 60, winget: 30, wupdate: 30, driveraudit: 30, duplicates: 20, 'antivirus:rapida': 60, 'antivirus:completa': 240, 'antivirus:atualizar': 15 };
 const MAX_TIMEOUT_MS = 120 * 60 * 1000;
 const MAX_BATCH_TIMEOUT_MS = 4 * 60 * 60 * 1000;
 const HEARTBEAT_MS = 4000; // sinal de vida do lote quando o status não muda
@@ -35,7 +36,7 @@ const MAX_BATCH_ITEMS = 24;
 
 // Mapa de elevação = lista "Com elevação" do memory.md (seção 7). Só ele decide: o renderer não
 // consegue pedir UAC para rotina que não precisa (nem tirar de rotina que precisa).
-const ELEVATED_ROUTINES = new Set(['sfc', 'dism', 'winsxs', 'wupdate', 'trim', 'dns', 'profile', 'restore', 'restorereg', 'shield']);
+const ELEVATED_ROUTINES = new Set(['sfc', 'dism', 'winsxs', 'wupdate', 'trim', 'dns', 'profile', 'restore', 'restorereg', 'shield', 'antivirus']);
 // Só rodam sem elevação (o core devolve exit 6 + requiresNoAdmin se chamadas elevadas)
 const PROFILE_ROUTINES = new Set(['browserclean', 'explorerclean', 'thumbclean', 'cloudclean', 'duplicates', 'recyclebin', 'battery']);
 
@@ -55,8 +56,8 @@ function isProfileRoutine(routineKey, modo) {
     || (routineKey === 'restorereg' && modo === 'user');
 }
 
-function getRoutineTimeoutMs(routineKey) {
-  return (ROUTINE_TIMEOUT_MINUTES[routineKey] || 5) * 60 * 1000;
+function getRoutineTimeoutMs(routineKey, modo = '') {
+  return (ROUTINE_TIMEOUT_MINUTES[`${routineKey}:${modo}`] || ROUTINE_TIMEOUT_MINUTES[routineKey] || 5) * 60 * 1000;
 }
 
 const TERMINAL_ROUTINE_STATUS = new Set(['done', 'warning', 'partial', 'error', 'cancelled']);
@@ -158,6 +159,8 @@ function validateRoutineRequest(routineKey, opts) {
 // Lista de rotinas de um lote: [{ routineKey, modo }], sem itens nem backup, no máximo 24.
 function validateBatchRequest(list) {
   if (!Array.isArray(list) || list.length === 0 || list.length > MAX_BATCH_ITEMS) throw new Error('Lote vazio ou grande demais.');
+  // A verificação offline reinicia o PC: nunca junto de outra rotina
+  if (list.length > 1 && list.some((e) => e && e.routineKey === 'antivirus' && e.modo === 'offline')) throw new Error('Lote não aceita a verificação offline.');
   return list.map((entry) => {
     if (!entry || typeof entry !== 'object') throw new Error('Item de lote inválido.');
     const extra = Object.keys(entry).filter((k) => k !== 'routineKey' && k !== 'modo');
@@ -421,7 +424,7 @@ async function runBatchSegment(reqs, elevate, job, hooks = {}, { appElevated = f
     job.flagWritten = false;
     if (job.cancelRequested) tryWriteCancelFlag(job);
   }
-  const timeoutMs = Math.min(MAX_BATCH_TIMEOUT_MS, reqs.reduce((sum, r) => sum + (r.timeout > 0 ? r.timeout : getRoutineTimeoutMs(r.routineKey)), 0));
+  const timeoutMs = Math.min(MAX_BATCH_TIMEOUT_MS, reqs.reduce((sum, r) => sum + (r.timeout > 0 ? r.timeout : getRoutineTimeoutMs(r.routineKey, r.modo)), 0));
   const itemStatus = {};
   let lastStatus = null;
   let lastRaw = '';
@@ -698,6 +701,7 @@ module.exports = {
   MAX_BATCH_ITEMS,
   routineNeedsElevation,
   isProfileRoutine,
+  getRoutineTimeoutMs,
   validateRoutineRequest,
   validateBatchRequest,
   sanitizeApprovedItems,

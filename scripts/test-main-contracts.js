@@ -90,6 +90,20 @@ t('lote: elevação por item vem do mapa', () => {
   const r = routines.validateBatchRequest([{ routineKey: 'temp', modo: 'user' }, { routineKey: 'sfc', modo: '' }]);
   assert.deepStrictEqual(r.map((x) => x.elevate), [false, true]);
 });
+t('antivírus: sempre elevado, só modos da whitelist, tempo por modo', () => {
+  for (const modo of ['rapida', 'completa', 'offline', 'atualizar', 'remover', 'ameacas']) {
+    assert.strictEqual(routines.validateRoutineRequest('antivirus', { modo, elevate: false }).elevate, true, modo);
+  }
+  throws(() => routines.validateRoutineRequest('antivirus', {}), /Modo/);
+  throws(() => routines.validateRoutineRequest('antivirus', { modo: 'desligar' }), /Modo/);
+  assert.strictEqual(routines.getRoutineTimeoutMs('antivirus', 'completa'), 240 * 60 * 1000);
+  assert.strictEqual(routines.getRoutineTimeoutMs('antivirus', 'ameacas'), 5 * 60 * 1000);
+});
+t('antivírus: offline (reinicia o PC) só roda sozinha', () => {
+  const off = { routineKey: 'antivirus', modo: 'offline' };
+  assert.strictEqual(routines.validateBatchRequest([off]).length, 1);
+  throws(() => routines.validateBatchRequest([{ routineKey: 'sfc', modo: '' }, off]), /offline/);
+});
 const dupRoot = routines.getDuplicatesRoot();
 const dupItem = { path: path.win32.join(dupRoot, 'a (1).bin'), keepPath: path.win32.join(dupRoot, 'a.bin'), sha256: 'a'.repeat(64), size: 10 };
 t('duplicados: item válido aceito e sem elevação', () => {

@@ -440,6 +440,13 @@ async function getSecurityStatus({ fresh = false } = {}) {
   return { ok: true, data: r.data };
 }
 
+// Aba Antivírus: últimas verificações, definições e ameaças que o Defender mostra sem elevação
+async function getAntivirusDetails({ fresh = false } = {}) {
+  const r = await snapshot.get('antivirus', { force: fresh });
+  if (!r.ok || !r.data) return { ok: false, error: r.error || '' };
+  return { ok: true, data: r.data };
+}
+
 // =====================================================================
 // Bateria
 // =====================================================================
@@ -513,6 +520,7 @@ module.exports = {
   getBenchDir,
   getWastedSpace,
   getSecurityStatus,
+  getAntivirusDetails,
   getBatteryCharge,
   getBatteryDetails,
   openBatteryReport,

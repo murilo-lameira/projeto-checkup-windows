@@ -7,7 +7,7 @@
 [CmdletBinding()]
 param (
     [Parameter(Mandatory = $true)]
-    [ValidateSet("dns", "temp", "trim", "sfc", "dism", "winget", "wupdate", "shield", "winsxs", "battery", "profile", "restore", "restorereg", "browserclean", "explorerclean", "thumbclean", "regclean", "recyclebin", "duplicates", "cloudclean", "driveraudit", "processfreeze", "lote")]
+    [ValidateSet("dns", "temp", "trim", "sfc", "dism", "winget", "wupdate", "shield", "winsxs", "battery", "profile", "restore", "restorereg", "browserclean", "explorerclean", "thumbclean", "regclean", "recyclebin", "duplicates", "cloudclean", "driveraudit", "processfreeze", "antivirus", "lote")]
     [string]$Rotina,
 
     # Só com -Rotina lote: lista "rotina[:modo],rotina[:modo]" executada em sequência, cada uma
@@ -364,8 +364,11 @@ $script:BatchAllowed = @{
     restore = @("criar", "abrir", "interface"); restorereg = @("", "user"); browserclean = @(""); explorerclean = @("")
     thumbclean = @(""); regclean = @(""); recyclebin = @(""); duplicates = @(""); cloudclean = @("")
     driveraudit = @(""); processfreeze = @("")
+    antivirus = @("rapida", "completa", "offline", "atualizar", "remover", "ameacas")
 }
 $script:CancelSafeRoutines = @("temp", "browserclean", "explorerclean", "cloudclean", "duplicates", "driveraudit", "battery", "trim", "regclean", "recyclebin")
+# Rotina que lê a sentinela e para sozinha (o pai não mata: o Defender precisa receber o pedido)
+$script:CancelSelfRoutines = @("antivirus")
 
 function Read-CheckupChildStatus {
     param([string]$Path)
@@ -394,6 +397,10 @@ function Invoke-CheckupBatch {
             return 2
         }
         $entries += , @($r, $m)
+    }
+    if ($entries.Count -gt 1 -and @($entries | Where-Object { $_[0] -eq "antivirus" -and $_[1] -eq "offline" }).Count -gt 0) {
+        Write-RoutineLog "error" "A verificação offline reinicia o PC e só pode rodar sozinha. Nada foi executado." 100 -exitCode 2
+        return 2
     }
     if ($entries.Count -eq 0 -or $entries.Count -gt 24) {
         Write-RoutineLog "error" "Lote vazio ou com mais de 24 rotinas. Nada foi executado." 100 -exitCode 2
@@ -476,7 +483,7 @@ function Invoke-CheckupBatch {
             if ($overall -ne $lastPct -or $msg -ne $lastMsg -or $cancelPending) {
                 $lastPct = $overall
                 $lastMsg = $msg
-                if ($cancelPending -and -not $killedByCancel) { $msg = "Cancelamento pedido: '$label' não pode parar no meio e termina antes do lote parar. $msg" }
+                if ($cancelPending -and -not $killedByCancel -and $script:CancelSelfRoutines -notcontains $r) { $msg = "Cancelamento pedido: '$label' não pode parar no meio e termina antes do lote parar. $msg" }
                 Write-RoutineLog "running" "Lote: $($i + 1) de $($total) - $msg" ([math]::Max(1, $overall)) -processId $proc.Id -extra @{ batchIndex = $i; batchTotal = $total; current = $r; currentModo = $m; cancelPending = $cancelPending; results = @($results) }
             }
         }
@@ -627,6 +634,263 @@ function Get-CheckupStepOutcome {
     if ($Failed -le 0) { return "done" }
     if ($Ok -le 0) { return "error" }
     return "partial"
+}
+
+# =====================================================================
+# Antivírus (Microsoft Defender): só ferramentas do próprio Windows (módulo Defender e MpCmdRun.exe).
+# Quem lê e trata os arquivos é o serviço do Defender; este processo só pede e lê o resultado.
+# =====================================================================
+function Import-CheckupDefenderModule {
+    # Caminho absoluto: o PSModulePath inclui pasta do usuário e este processo é elevado
+    Import-Module -Name (Join-Path $script:Sys32 "WindowsPowerShell\v1.0\Modules\Defender\Defender.psd1") -ErrorAction Stop
+}
+
+function Get-CheckupDefenderCli {
+    $exe = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)) "Windows Defender\MpCmdRun.exe"
+    if (-not [IO.File]::Exists($exe)) { throw "MpCmdRun.exe não encontrado em '$exe'" }
+    return $exe
+}
+
+function Get-CheckupWindowsTempDir {
+    return (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)) "Temp")
+}
+
+# Detecções registradas pelo Defender (mais recentes primeiro) e nº de ameaças ainda ativas.
+function Get-CheckupThreatReport {
+    param([int]$Max = 50)
+    $catalog = @{}
+    foreach ($t in @(Get-MpThreat -ErrorAction Stop)) { if ($t) { $catalog[[string]$t.ThreatID] = $t } }
+    $all = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object { $_ } | Sort-Object InitialDetectionTime -Descending)
+    $list = @(foreach ($d in ($all | Select-Object -First $Max)) {
+        $t = $catalog[[string]$d.ThreatID]
+        $st = [int]$d.ThreatStatusID
+        [ordered]@{
+            id        = [string]$d.ThreatID
+            name      = if ($t) { [string]$t.ThreatName } else { "" }
+            severity  = if ($t) { [int]$t.SeverityID } else { 0 }
+            status    = $st
+            active    = [bool]($t -and $t.IsActive -and (@(2, 3, 4, 5, 6) -notcontains $st))
+            time      = if ($d.InitialDetectionTime) { ([datetime]$d.InitialDetectionTime).ToUniversalTime().ToString("o") } else { "" }
+            changed   = if ($d.LastThreatStatusChangeTime) { ([datetime]$d.LastThreatStatusChangeTime).ToUniversalTime().ToString("o") } else { "" }
+            resources = @(@($d.Resources) | Where-Object { $_ } | Select-Object -First 3 | ForEach-Object { $r = [string]$_; if ($r.Length -gt 300) { $r.Substring(0, 300) } else { $r } })
+        }
+    })
+    return @{
+        threats     = $list
+        threatTotal = $all.Count
+        activeCount = @($catalog.Values | Where-Object { $_.IsActive }).Count
+    }
+}
+
+# Exclusões do Defender (só leitura). O Windows devolve um texto "N/A: ..." no lugar da lista quando
+# ela está escondida: nesse caso falha, para nunca parecer que não há exclusões.
+function Get-CheckupExclusions {
+    param([int]$Max = 100)
+    $pref = Get-MpPreference -ErrorAction Stop
+    $all = @(foreach ($k in @("Path", "Extension", "Process", "IpAddress")) {
+        foreach ($v in @($pref."Exclusion$k")) {
+            $text = [string]$v
+            if (-not $text) { continue }
+            if ($text -match '^N/A\b') { throw "O Windows não mostrou as exclusões." }
+            if ($text.Length -gt 300) { $text = $text.Substring(0, 300) }
+            [ordered]@{ type = $k.ToLowerInvariant(); value = $text }
+        }
+    })
+    return @{ exclusions = @($all | Select-Object -First $Max); exclusionsTotal = $all.Count; exclusionsOk = $true }
+}
+
+# Pede a verificação ao Defender e espera o fim. Cancelar: mesma sentinela do lote (só a
+# existência importa), repassada ao Defender com "MpCmdRun -Scan -Cancel".
+# Devolve @{ code; cancelled; confirmed }.
+function Invoke-CheckupDefenderScan {
+    param([int]$ScanType, [string]$Label)
+    $exe = Get-CheckupDefenderCli
+    # O MpCmdRun grava o log dele em %TEMP%: processo elevado não escreve no perfil do usuário
+    $winTemp = Get-CheckupWindowsTempDir
+    $env:TEMP = $winTemp; $env:TMP = $winTemp
+    $cancelFlag = if ($script:StatusFileFull) { Join-Path ([IO.Path]::GetDirectoryName($script:StatusFileFull)) "cancel\cancel.flag" } else { $null }
+
+    $proc = Start-Process -FilePath $exe -ArgumentList @("-Scan", "-ScanType", "$ScanType") -PassThru -WindowStyle Hidden -ErrorAction Stop
+    $null = $proc.Handle
+    # O Defender não informa percentual: o valor fica parado e a UI mostra o tempo decorrido
+    Write-RoutineLog "running" "$Label em andamento no Microsoft Defender..." 20 -processId $PID
+    $cancelSw = $null
+    $lastAsk = -100
+    while (-not $proc.WaitForExit(1000)) {
+        if (-not $cancelSw -and $cancelFlag -and [IO.File]::Exists($cancelFlag)) {
+            $cancelSw = [Diagnostics.Stopwatch]::StartNew()
+            Write-RoutineLog "running" "Pedindo ao Microsoft Defender para parar a verificação..." 90 -processId $PID
+        }
+        if ($cancelSw) {
+            $waited = [int]$cancelSw.Elapsed.TotalSeconds
+            if ($waited - $lastAsk -ge 15) {
+                $lastAsk = $waited
+                & $exe -Scan -Cancel | Out-Null
+            }
+            if ($waited -ge 90) {
+                # O Defender não confirmou: solta só o cliente que esta rotina abriu
+                Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+                return @{ code = -1; cancelled = $true; confirmed = $false }
+            }
+        }
+    }
+    $proc.WaitForExit()
+    $code = $proc.ExitCode
+    if ($null -eq $code) { $code = -1 }
+    return @{ code = [int]$code; cancelled = [bool]$cancelSw; confirmed = $true }
+}
+
+# Motivo para NÃO iniciar a verificação offline ("" = pode). Requisitos da Microsoft: Defender como
+# antivírus principal, sem ARM, WinRE ligado (desligado, a verificação não roda e não avisa) e
+# BitLocker suspenso (ligado, o Windows pode pedir a chave de recuperação ao reiniciar).
+function Get-CheckupOfflineScanBlock {
+    param($Status)
+    $mode = [string]$Status.AMRunningMode
+    if ($mode -and $mode -ne "Normal") { return "O Microsoft Defender não é o antivírus principal deste PC (modo $mode)." }
+    if ((Get-CheckupOsArchitecture) -match "ARM") { return "A verificação offline não existe em PCs com processador ARM." }
+    # A saída do reagentc é traduzida; o caminho do WinRE só aparece quando ele está ligado
+    if ((Get-CheckupWinReInfo) -notmatch "GLOBALROOT\\.+") { return "O Ambiente de Recuperação do Windows está desligado. Ligue com 'reagentc /enable' em um terminal de Administrador e tente de novo." }
+    $prot = $null
+    try { $prot = Get-CheckupSystemBitLockerStatus } catch {}
+    if ($null -eq $prot) { return "Não foi possível conferir o BitLocker, e com ele ligado o Windows pode pedir a chave de recuperação ao reiniciar." }
+    if ($prot -ne 0) { return "O BitLocker está ligado no disco do Windows, e o PC pode pedir a chave de recuperação ao reiniciar. Tenha a chave em mãos, suspenda o BitLocker e tente de novo." }
+    return ""
+}
+
+function Get-CheckupOsArchitecture {
+    return "$env:PROCESSOR_ARCHITECTURE $env:PROCESSOR_ARCHITEW6432"
+}
+
+function Get-CheckupWinReInfo {
+    return ((& (Get-CheckupSys32Tool "reagentc.exe") /info 2>&1 | Out-String))
+}
+
+# ProtectionStatus do volume do Windows: 0 = sem proteção ou suspenso, 1 = ligado, 2 = desconhecido
+function Get-CheckupSystemBitLockerStatus {
+    $drive = [IO.Path]::GetPathRoot([Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)).Substring(0, 2)
+    $vol = Get-CimInstance -Namespace "root/cimv2/Security/MicrosoftVolumeEncryption" -ClassName Win32_EncryptableVolume -ErrorAction Stop | Where-Object { $_.DriveLetter -eq $drive } | Select-Object -First 1
+    if (-not $vol) { return $null }
+    return [int]$vol.ProtectionStatus
+}
+
+# Executa o modo pedido e devolve o exit code (o status final já sai gravado).
+function Invoke-CheckupAntivirus {
+    param([string]$Acao)
+    if (@("rapida", "completa", "offline", "atualizar", "remover", "ameacas") -notcontains $Acao) {
+        Write-RoutineLog "error" "Modo de antivírus desconhecido. Nada foi executado." 100 -exitCode 2
+        return 2
+    }
+    Import-CheckupDefenderModule
+    $mp = $null
+    try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch {}
+    if (-not $mp -or -not $mp.AntivirusEnabled) {
+        Write-RoutineLog "error" "O Microsoft Defender está desligado ou outro antivírus cuida deste PC. Use o antivírus ativo para esta ação." 100 -exitCode 1
+        return 1
+    }
+
+    if ($Acao -eq "atualizar") {
+        $before = [string]$mp.AntivirusSignatureVersion
+        Write-RoutineLog "running" "Baixando as definições de vírus mais recentes..." 40
+        Update-MpSignature -ErrorAction Stop | Out-Null
+        $now = Get-MpComputerStatus -ErrorAction Stop
+        $after = [string]$now.AntivirusSignatureVersion
+        $msg = if ($after -ne $before) { "Definições atualizadas da versão $before para a $after." } else { "As definições já estavam na versão mais recente ($after)." }
+        Write-RoutineLog "done" $msg 100
+        return 0
+    }
+
+    if ($Acao -eq "offline") {
+        Write-RoutineLog "running" "Conferindo se este PC aceita a verificação offline..." 20
+        $why = Get-CheckupOfflineScanBlock -Status $mp
+        if ($why) {
+            Write-RoutineLog "error" "$why O PC não será reiniciado." 100 -exitCode 1
+            return 1
+        }
+        # O Windows reinicia na hora: nada depois desta chamada tem garantia de rodar
+        Write-RoutineLog "running" "Reiniciando o Windows para a verificação offline..." 90
+        Start-MpWDOScan -ErrorAction Stop | Out-Null
+        Write-RoutineLog "done" "Verificação offline marcada. O Windows vai reiniciar agora; o resultado aparece depois na lista de ameaças." 100
+        return 0
+    }
+
+    if ($Acao -eq "ameacas") {
+        $rep = Get-CheckupThreatReport
+        $msg = if ($rep.threatTotal -eq 0) { "O Microsoft Defender não tem nenhuma ameaça registrada." } else { "$($rep.threatTotal) detecção(ões) no registro do Defender; $($rep.activeCount) ameaça(s) ainda ativa(s)." }
+        try {
+            $exc = Get-CheckupExclusions
+            $msg += if ($exc.exclusionsTotal -eq 0) { " Nenhuma exclusão configurada." } else { " $($exc.exclusionsTotal) exclusão(ões) configurada(s)." }
+        } catch {
+            $exc = @{ exclusions = @(); exclusionsTotal = 0; exclusionsOk = $false }
+            $msg += " Não foi possível ler as exclusões."
+        }
+        foreach ($k in $exc.Keys) { $rep[$k] = $exc[$k] }
+        Write-RoutineLog "done" $msg 100 -extra $rep
+        return 0
+    }
+
+    if ($Acao -eq "remover") {
+        $n = (Get-CheckupThreatReport).activeCount
+        if ($n -eq 0) {
+            Write-RoutineLog "done" "Não há ameaça ativa para remover." 100 -extra (Get-CheckupThreatReport)
+            return 0
+        }
+        Write-RoutineLog "running" "Removendo $n ameaça(s) ativa(s) pelo Microsoft Defender..." 40
+        $err = $null
+        try { Remove-MpThreat -ErrorAction Stop | Out-Null } catch { $err = $_.Exception.Message }
+        # Confere o estado real depois
+        $rep = Get-CheckupThreatReport
+        $left = [int]$rep.activeCount
+        if ($left -eq 0) {
+            Write-RoutineLog "done" "$n ameaça(s) ativa(s) tratada(s) pelo Microsoft Defender." 100 -itemsAffected $n -extra $rep
+            return 0
+        }
+        $detail = if ($err) { " ($err)" } else { "" }
+        $final = if ($left -lt $n) { "partial" } else { "error" }
+        $code = if ($left -lt $n) { 0 } else { 1 }
+        Write-RoutineLog $final "$left ameaça(s) continua(m) ativa(s)$detail. Abra a Segurança do Windows para ver a ação pedida; pode ser preciso reiniciar." 100 -itemsAffected ([math]::Max(0, $n - $left)) -exitCode $code -extra $rep
+        return $code
+    }
+
+    # rapida | completa
+    $label = if ($Acao -eq "completa") { "Verificação completa" } else { "Verificação rápida" }
+    $start = [DateTime]::UtcNow
+    $scan = Invoke-CheckupDefenderScan -ScanType $(if ($Acao -eq "completa") { 2 } else { 1 }) -Label $label
+    if ($scan.cancelled) {
+        $msg = if ($scan.confirmed) { "$label interrompida a seu pedido. O PC não foi verificado por inteiro." } else { "O CheckUP parou de acompanhar, mas o Defender não confirmou a parada. A verificação pode continuar em segundo plano." }
+        Write-RoutineLog "cancelled" $msg 100 -exitCode 8
+        return 8
+    }
+    $rep = $null
+    try { $rep = Get-CheckupThreatReport } catch {}
+    if (-not $rep) {
+        # Sem a lista não dá para afirmar que o PC está limpo
+        if ($scan.code -eq 0) {
+            Write-RoutineLog "warning" "$label concluída, mas o Defender não devolveu a lista de ameaças. Confira o Histórico de proteção na Segurança do Windows." 100
+            return 0
+        }
+        Write-RoutineLog "error" "$label falhou no Microsoft Defender (código $($scan.code))." 100 -exitCode 1
+        return 1
+    }
+    $found = @($rep.threats | Where-Object {
+        ($_.time -and ([DateTime]::Parse($_.time, $null, [Globalization.DateTimeStyles]::RoundtripKind) -ge $start)) -or
+        ($_.changed -and ([DateTime]::Parse($_.changed, $null, [Globalization.DateTimeStyles]::RoundtripKind) -ge $start))
+    }).Count
+    $rep.found = $found
+    $active = [int]$rep.activeCount
+    if ($scan.code -ne 0 -and $found -eq 0 -and $active -eq 0) {
+        Write-RoutineLog "error" "$label não terminou direito (código $($scan.code) do Defender). Pode haver outra verificação em andamento; tente de novo em alguns minutos." 100 -exitCode 1 -extra $rep
+        return 1
+    }
+    if ($active -gt 0) {
+        Write-RoutineLog "warning" "$label concluída: $active ameaça(s) ativa(s) precisa(m) da sua ação." 100 -itemsAffected $found -extra $rep
+    } elseif ($scan.code -ne 0) {
+        Write-RoutineLog "warning" "$label encontrou $found ameaça(s), e o Defender ainda pede uma ação sua. Abra a Segurança do Windows." 100 -itemsAffected $found -extra $rep
+    } elseif ($found -gt 0) {
+        Write-RoutineLog "warning" "$label concluída: $found ameaça(s) encontrada(s) e tratada(s) pelo Defender." 100 -itemsAffected $found -extra $rep
+    } else {
+        Write-RoutineLog "done" "$label concluída: nenhuma ameaça encontrada." 100 -extra $rep
+    }
+    return 0
 }
 
 switch ($Rotina) {
@@ -1278,6 +1542,17 @@ switch ($Rotina) {
             Write-RoutineLog "error" "Falha na otimização de processos: $($_.Exception.Message)" 100 -exitCode 1
             exit 1
         }
+    }
+
+    "antivirus" {
+        if (-not (Test-CheckupAdminPrivilege)) { Write-CheckupAdminRequired }
+        $avCode = 1
+        try {
+            $avCode = Invoke-CheckupAntivirus -Acao $Modo.ToLowerInvariant()
+        } catch {
+            Write-RoutineLog "error" "Falha no antivírus: $($_.Exception.Message)" 100 -exitCode 1
+        }
+        exit $avCode
     }
 }
 

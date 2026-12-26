@@ -156,6 +156,8 @@ CK_BOOT.push(function dashboardTelemetriaBoot() {
                     if (installedProgramsList.length === 0) {
                         setTimeout(loadInstalledPrograms, 50);
                     }
+                } else if (targetId === 'antivirusPage') {
+                    setTimeout(loadAntivirusPage, 50);
                 } else if (targetId === 'otimizacaoPage') {
                     setTimeout(loadStartupPrograms, 50);
                     setTimeout(updateSecurityShield, 100);

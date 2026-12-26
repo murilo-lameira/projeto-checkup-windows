@@ -52,6 +52,18 @@ Backups têm manifesto v3 com SHA-256. Só entram itens da whitelist, com cabeç
 | `restore` | Sim (`criar`); `abrir` não | Seguro | `abrir` chama `rstrui.exe`, que pede o próprio UAC. |
 | `profile` | Sim | Atenção | Perfis de serviços (Gamer, Equilibrado, Economia). Altera serviços e o plano de energia. |
 | `shield` | Sim | Seguro | Reativa a proteção em tempo real e de nuvem do Defender. |
+| `antivirus` | Sim (todos os modos) | `remover` e `offline` pedem confirmação | Aba Antivírus, via Microsoft Defender. Em desenvolvimento para a 1.5.0. |
+
+**Modos de `antivirus`:**
+
+| Modo | Tempo limite | O que faz |
+| :--- | :--- | :--- |
+| `rapida` | 60 min | Verificação rápida (`MpCmdRun -Scan -ScanType 1`). Cancelável. |
+| `completa` | 240 min | Verificação completa (`-ScanType 2`). Cancelável. |
+| `offline` | 5 min | `Start-MpWDOScan`: reinicia o PC na hora. Não entra em lote com outras rotinas. Recusada com BitLocker ativo, WinRE desligado, ARM ou Defender passivo. |
+| `atualizar` | 15 min | `Update-MpSignature`. |
+| `remover` | 5 min | `Remove-MpThreat`, e confere de novo o que ficou ativo. |
+| `ameacas` | 5 min | Só leitura: detecções registradas, ameaças ativas e exclusões do Defender. |
 
 ---
 

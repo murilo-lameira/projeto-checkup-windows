@@ -589,7 +589,7 @@ CK_BOOT.push(function processosOtimizacaoBoot() {
     // tocam o perfil, a Lixeira do próprio usuário ou gravam o relatório no perfil (battery)
     PROFILE_ROUTINES = new Set(['browserclean', 'explorerclean', 'thumbclean', 'cloudclean', 'duplicates', 'recyclebin', 'battery']);
     // Elevadas pelo mapa (o main aplica o mesmo mapa e é quem decide de fato)
-    ELEVATED_ROUTINES = new Set(['sfc', 'dism', 'winsxs', 'wupdate', 'trim', 'dns', 'profile', 'restore', 'restorereg', 'shield']);
+    ELEVATED_ROUTINES = new Set(['sfc', 'dism', 'winsxs', 'wupdate', 'trim', 'dns', 'profile', 'restore', 'restorereg', 'shield', 'antivirus']);
 
     // ---------------------------------------------------------
     // App inteiro elevado (ex.: "Reiniciar como Administrador"): o token não é de-elevado;

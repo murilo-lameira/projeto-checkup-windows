@@ -4,6 +4,16 @@ Este documento consolida a evolução das versões do **Projeto CheckUP Windows*
 
 ---
 
+## 🚧 Versão 1.5.0 (em desenvolvimento) - *Aba Antivírus*
+
+**Status:** código e testes com Defender simulado prontos. Falta o teste em Windows real (checklist em `backlog.md`). O `package.json` continua em 1.4.0.
+
+- Nova aba **Antivírus** ([[Funcionalidades]]) que comanda o Microsoft Defender: proteção, verificação rápida, completa e offline, definições e ameaças.
+- Pontos de atenção: ameaças permitidas, proteção desligada, verificação completa nunca feita e exclusões do Defender.
+- Nova rotina `antivirus` ([[Catálogo de Rotinas]]), sempre com UAC e sem executáveis de terceiros.
+
+---
+
 ## 🏷️ Versão 1.4.0 (Versão Atual) - *Segurança de Elevação, Lote de Rotinas & Design Acessível*
 
 **Versão:** 1.4.0 (`package.json`)  

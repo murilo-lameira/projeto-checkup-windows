@@ -925,6 +925,33 @@ CK_BOOT.push(function rotinasBoot() {
         // Painéis fora da grade de cards: o selo entra no slot [data-risk-slot] do cabeçalho
         restore: { level: 'safe', hint: 'Criar Ponto só adiciona um ponto de restauração; Restaurar abre a ferramenta do Windows, que pede confirmação própria.' },
         shield: { level: 'safe', hint: 'Reativa a proteção em tempo real e a proteção de nuvem do Microsoft Defender (padrão do Windows).' },
+        avFull: {
+            level: 'safe',
+            hint: 'O Defender lê todos os arquivos do PC.',
+            confirm: {
+                title: 'Verificação completa',
+                message: 'O Microsoft Defender vai ler todos os arquivos do PC. Isso pode levar horas e deixar o computador mais lento.\n\nVocê pode continuar usando o PC, mas o CheckUP não inicia outras rotinas até terminar. Dá para cancelar a qualquer momento.',
+                confirmText: 'Iniciar verificação'
+            }
+        },
+        avOffline: {
+            level: 'caution',
+            hint: 'Reinicia o PC e verifica antes de o Windows carregar.',
+            confirm: {
+                title: 'Verificação offline',
+                message: 'O PC vai reiniciar assim que você aceitar o pedido de Administrador. Salve seus arquivos e feche os programas antes: o que não estiver salvo se perde.\n\nA verificação roda fora do Windows, leva cerca de 15 minutos e o PC volta sozinho. Antes de reiniciar, o CheckUP confere se o BitLocker ou outra configuração pode atrapalhar.',
+                confirmText: 'Já salvei, reiniciar'
+            }
+        },
+        avRemove: {
+            level: 'irreversible',
+            hint: 'O Defender trata todas as ameaças ativas.',
+            confirm: {
+                title: 'Remover ameaças ativas',
+                message: 'O Microsoft Defender vai tratar todas as ameaças que ainda estão ativas. Os arquivos infectados podem ser apagados ou postos em quarentena.\n\nO que for apagado não pode ser recuperado pelo CheckUP. Confira a lista antes de continuar.',
+                confirmText: 'Remover ameaças'
+            }
+        },
         // A confirmação do profile é montada no clique (texto depende do perfil escolhido)
         profile: { level: 'caution', hint: 'Altera serviços do Windows e o plano de energia. O perfil Equilibrado desfaz.' },
         dns: {

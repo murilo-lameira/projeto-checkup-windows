@@ -127,6 +127,10 @@
                     <span aria-hidden="true" class="material-symbols-outlined nav-icon">tune</span>
                     Otimização
                 </button>
+                <button class="nav-tab" role="tab" id="tab-antivirusPage" aria-selected="false" aria-controls="antivirusPage" tabindex="-1" data-target="antivirusPage">
+                    <span aria-hidden="true" class="material-symbols-outlined nav-icon">shield</span>
+                    Antivírus
+                </button>
             </nav>
 
             <div class="page-container">
@@ -1121,6 +1125,83 @@
 
                 </div>
 
+                <!-- PÁGINA 5: ANTIVÍRUS (Microsoft Defender) -->
+                <div class="dashboard-grid page-view" id="antivirusPage" role="tabpanel" aria-labelledby="tab-antivirusPage" style="display: none;">
+
+                    <div class="glass-panel av-status-panel">
+                        <div class="panel-header-row">
+                            <span class="caption-caps">Proteção do PC</span>
+                            <button id="btnAvRefresh" class="btn-retest-link font-mono" type="button">Atualizar</button>
+                        </div>
+                        <div class="av-hero" id="avHero" data-level="unknown" role="status">
+                            <span aria-hidden="true" class="material-symbols-outlined av-hero-icon" id="avHeroIcon">shield</span>
+                            <div>
+                                <div class="av-hero-title font-display" id="avHeroTitle">Consultando...</div>
+                                <div class="av-hero-sub" id="avHeroSub">Lendo o estado da proteção no Windows.</div>
+                            </div>
+                        </div>
+                        <div class="av-risks" id="avRisks" hidden>
+                            <span class="caption-caps">Pontos de atenção</span>
+                            <ul id="avRisksList"></ul>
+                        </div>
+                        <div class="av-facts">
+                            <div class="shield-status-row"><span>Antivírus em uso</span><strong id="avFactName">--</strong></div>
+                            <div class="shield-status-row"><span>Proteção em tempo real</span><strong id="avFactRealtime">--</strong></div>
+                            <div class="shield-status-row"><span>Proteção na nuvem</span><strong id="avFactCloud">--</strong></div>
+                            <div class="shield-status-row"><span>Definições de vírus</span><strong id="avFactSignatures">--</strong></div>
+                            <div class="shield-status-row"><span>Última verificação rápida</span><strong id="avFactQuick">--</strong></div>
+                            <div class="shield-status-row"><span>Última verificação completa</span><strong id="avFactFull">--</strong></div>
+                        </div>
+                    </div>
+
+                    <div class="glass-panel av-scan-panel">
+                        <span class="caption-caps">Verificar agora</span>
+                        <p class="av-note">Quem verifica é o Microsoft Defender. O Windows pede permissão de Administrador.</p>
+                        <div class="av-scan-buttons">
+                        <button id="btnAvQuick" class="btn-copper av-btn" type="button">
+                            <span aria-hidden="true" class="material-symbols-outlined">bolt</span> Verificação rápida
+                        </button>
+                        <button id="btnAvFull" class="btn-copper av-btn" type="button">
+                            <span aria-hidden="true" class="material-symbols-outlined">search</span> Verificação completa
+                        </button>
+                        <button id="btnAvOffline" class="btn-copper av-btn" type="button">
+                            <span aria-hidden="true" class="material-symbols-outlined">restore</span> Verificação offline (reinicia o PC)
+                        </button>
+                        <button id="btnAvUpdate" class="btn-copper av-btn" type="button">
+                            <span aria-hidden="true" class="material-symbols-outlined">update</span> Atualizar definições
+                        </button>
+                        </div>
+                        <div id="avResult" class="av-result" role="status" hidden></div>
+                    </div>
+
+                    <div class="glass-panel av-threats-panel">
+                        <div class="panel-header-row av-threats-head">
+                            <span class="caption-caps">Ameaças encontradas</span>
+                            <div class="av-threats-actions">
+                                <button id="btnAvThreats" class="btn-copper av-btn" type="button">
+                                    <span aria-hidden="true" class="material-symbols-outlined">security</span> Conferir como Administrador
+                                </button>
+                                <button id="btnAvRemove" class="btn-copper av-btn" type="button" hidden>
+                                    <span aria-hidden="true" class="material-symbols-outlined">delete_sweep</span> Remover ameaças ativas
+                                </button>
+                            </div>
+                        </div>
+                        <p class="av-note" id="avThreatsNote">Consultando o Microsoft Defender...</p>
+                        <div class="av-table-wrap custom-scrollbar" id="avThreatsWrap" hidden>
+                            <table class="programs-table av-table">
+                                <thead><tr><th>Ameaça</th><th>Gravidade</th><th>Situação</th><th>Data</th><th>Local</th></tr></thead>
+                                <tbody id="avThreatsBody"></tbody>
+                            </table>
+                        </div>
+                        <div class="av-exclusions">
+                            <span class="caption-caps">Exclusões do Defender</span>
+                            <p class="av-note" id="avExclusionsNote"></p>
+                            <ul id="avExclusionsList" hidden></ul>
+                        </div>
+                    </div>
+
+                </div>
+
             </div>
         </div>
 
@@ -1370,6 +1451,7 @@
     <script src="renderer/processos-otimizacao.js"></script>
     <script src="renderer/manutencao.js"></script>
     <script src="renderer/rotinas.js"></script>
+    <script src="renderer/antivirus.js"></script>
     <script src="renderer/perfis-bateria-agendamento.js"></script>
     <script src="renderer/historico.js"></script>
     <script src="renderer/programas-relatorio.js"></script>
